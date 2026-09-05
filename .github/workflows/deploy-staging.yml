@@ -140,6 +140,8 @@ jobs:
               echo "Creating new .env file..."
               SESSION_SECRET=$(openssl rand -hex 32)
               echo "SESSION_SECRET=$SESSION_SECRET" > .env
+              JWT_SECRET=$(openssl rand -hex 32)
+              echo "JWT_SECRET=$JWT_SECRET" >> .env
               echo "NODE_ENV=staging" >> .env
               echo "TZ=Europe/Berlin" >> .env
               echo "PORT=3001" >> .env
@@ -160,12 +162,58 @@ jobs:
               echo "SESSION_SECRET=$SESSION_SECRET" >> .env
             fi
 
-            echo "✅ Environment ready (SESSION_SECRET length: ${#SESSION_SECRET})"
+            # JWT_SECRET - dasselbe Muster, aus demselben Grund (Vuln 1,
+            # Sicherheitspruefung 05.09.2026). Bis dahin gab es diese Variable ueberhaupt
+            # nicht: server/src/utils/jwt.ts fiel auf einen hartkodierten Wert zurueck.
+            #
+            # DIESE INSTANZ WAR DIE GEFAEHRLICHE HAELFTE DES BEFUNDS. Green lief ohne
+            # gesetztes DATABASE_PATH auf development.db und trug damit den Seed-Admin
+            # admin/admin123 (09.1-NACHWEIS-STAGING.md, Abschnitt 10, HTTP 200). Weil beide
+            # Instanzen denselben hartkodierten Schluessel benutzten, nahm die PRODUKTION
+            # ein hier erzeugtes Admin-Token an - zwei HTTP-Requests, keine
+            # Angreiferfaehigkeit noetig.
+            #
+            # Dass Green und Produktion jetzt VERSCHIEDENE Schluessel haben, ist der Zweck
+            # der Uebung: die .env-Dateien liegen in getrennten Verzeichnissen
+            # (TimeTracking-Green/server bzw. TimeTracking-Clean/server), jede Instanz
+            # erzeugt ihre eigene. Sie zu vereinheitlichen - etwa ueber ein gemeinsames
+            # GitHub-Secret - wuerde die Token-Kette Green -> Produktion wiederherstellen.
+            #
+            # PERSISTIEREN, nicht je Deployment neu erzeugen: ein frisches Secret bei jedem
+            # Lauf meldet alle Nutzer ab, ohne erkennbare Ursache im Log (der Fehler, den
+            # WR-14 fuer SESSION_SECRET behoben hat).
+            JWT_SECRET=$(grep "^JWT_SECRET=" .env | head -1 | cut -d= -f2- || echo "")
+
+            if [ -z "$JWT_SECRET" ]; then
+              echo "⚠️  JWT_SECRET fehlt in .env - erzeuge und PERSISTIERE ein neues"
+              echo "⚠️  Einmalige Folge: alle bestehenden Anmeldungen werden ungueltig"
+              JWT_SECRET=$(openssl rand -hex 32)
+              echo "JWT_SECRET=$JWT_SECRET" >> .env
+            fi
+
+            echo "✅ Environment ready (SESSION_SECRET length: ${#SESSION_SECRET}, JWT_SECRET length: ${#JWT_SECRET})"
+
+            # DATABASE_PATH - bis zur Sicherheitspruefung vom 05.09.2026 stand diese Variable
+            # in dieser Datei NICHT (grep -c DATABASE_PATH = 0), waehrend deploy-server.yml
+            # sie an fuenf Stellen fuehrt. Folge: getDatabasePath() (server/src/config/
+            # database.ts:27) sah weder DATABASE_PATH noch NODE_ENV=production - "staging"
+            # faellt dort in den else-Zweig - und lieferte server/database/development.db.
+            # Green lief also auf einer frisch angelegten Entwicklungsdatenbank, die
+            # seedDatabase() beim Start mit dem Admin admin/admin123 bestueckte.
+            #
+            # AUSDRUECKLICH NICHT production.db, obwohl ENV.md:134 das bis heute behauptete:
+            # zwei Prozesse auf einer SQLite-Datei sind genau der Mechanismus, der die WAL
+            # des laufenden Servers abhaengt (.planning/debug/wal-abgehaengt-20260827.md,
+            # .planning/debug/db-stabilisierung-20260818.md). Produktion und Staging teilen
+            # sich diese Maschine - der Abstand zwischen ihnen ist die Datei.
+            # Der Wert deckt sich mit .claude/commands/green.md:129 und
+            # .claude/commands/sync-green.md:86; die Datei existiert (gemessen 05.09.2026).
+            export DATABASE_PATH=/home/ubuntu/database-staging.db
 
             # Set ALLOWED_ORIGINS for CORS (muss gesetzt sein, bevor start_server laeuft)
             export ALLOWED_ORIGINS='tauri://localhost,https://tauri.localhost,http://tauri.localhost,http://localhost:1420'
 
-            # Serverstart als Funktion statt als zwei Kopien: der Aufruf traegt sechs
+            # Serverstart als Funktion statt als zwei Kopien: der Aufruf traegt sieben
             # Umgebungsvariablen und vier PM2-Optionen. Zwei Kopien driften auseinander,
             # sobald jemand eine Variable ergaenzt - und vergessen wuerde mit hoher
             # Wahrscheinlichkeit die im Fehlerpfad, weil sie im Normalbetrieb nie laeuft.
@@ -175,7 +223,7 @@ jobs:
             # PORT must be passed as prefix — PM2 does NOT load .env files
             # (see ENV.md Green Server Critical Notes for full explanation)
             start_server() {
-              TZ=Europe/Berlin NODE_ENV=staging SESSION_SECRET=$SESSION_SECRET ALLOWED_ORIGINS=$ALLOWED_ORIGINS PORT=3001 \
+              TZ=Europe/Berlin NODE_ENV=staging DATABASE_PATH=$DATABASE_PATH SESSION_SECRET=$SESSION_SECRET JWT_SECRET=$JWT_SECRET ALLOWED_ORIGINS=$ALLOWED_ORIGINS PORT=3001 \
                 pm2 start dist/server.js \
                 --name timetracking-staging \
                 --cwd /home/ubuntu/TimeTracking-Green/server \
@@ -200,7 +248,7 @@ jobs:
             # rechten Zweig eines "||" ausgesetzt, der Ausstiegscode ist deshalb
             # unabhaengig vom Erfolg des Neustarts.
             echo "🗄️  Running database migrations (server stopped)..."
-            NODE_ENV=staging npm run migrate:prod || {
+            DATABASE_PATH=$DATABASE_PATH NODE_ENV=staging npm run migrate:prod || {
               echo "❌ Migration failed! Deployment aborted."
               echo "💡 Database backup available: server/database.backup.*.db"
               start_server

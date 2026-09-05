@@ -4,6 +4,7 @@ import cors from 'cors';
 import session from 'express-session';
 import helmet from 'helmet';
 import logger from './utils/logger.js';
+import { requiresRealSecrets, describeEnvironment } from './utils/environment.js';
 import { apiLimiter, loginLimiter } from './middleware/rateLimits.js';
 import './database/connection.js'; // Initialize database
 import { seedDatabase } from './database/seed.js';
@@ -72,6 +73,24 @@ if (!SESSION_SECRET && process.env.NODE_ENV === 'production') {
   process.exit(1);
 }
 const sessionSecret = SESSION_SECRET || 'dev-secret-only-for-development';
+
+// Security: JWT_SECRET in jeder Nicht-Entwicklungsumgebung erzwingen (Vuln 1,
+// Sicherheitspruefung 05.09.2026).
+//
+// Der Riegel steht hier UND in utils/jwt.ts. Zwei Stellen, zwei Aufgaben: jwt.ts schuetzt
+// die Verwendung, dieser hier den Start. Ohne den Startriegel liefe der Server scheinbar
+// gesund an und schluege erst beim ersten Login fehl - im Deployment-Log stuende ein
+// gruener Health-Check, denn /api/health braucht kein Token.
+//
+// Die Bedingung ist bewusst NICHT `NODE_ENV === 'production'` wie beim SESSION_SECRET
+// darueber: Green laeuft mit NODE_ENV=staging und war damit genau der offene Weg
+// (Begruendung in utils/environment.ts).
+if (!process.env.JWT_SECRET && requiresRealSecrets()) {
+  logger.error(
+    `❌ JWT_SECRET environment variable must be set (NODE_ENV=${describeEnvironment()})`
+  );
+  process.exit(1);
+}
 
 // Middleware
 // CRITICAL: CORS configuration for Tauri app + Vite dev server + Remote connections
