@@ -221,7 +221,30 @@ Strict Mode. Kein `any` → `unknown` plus Type Guards. Null-Checks und Optional
 TZ=Europe/Berlin        # ohne: Zeitberechnungen laufen in UTC → falsche Überstunden
 NODE_ENV=production     # ohne: Zeitbuchungen in der Zukunft erlaubt (Dev-Modus)
 SESSION_SECRET=<...>    # ohne: Server startet nicht
+JWT_SECRET=<...>        # ohne: Server startet nicht (seit 05.09.2026, Vuln 1)
 ```
+
+**`JWT_SECRET` ist nicht optional — und auf Green ein *anderer* Wert.** Bis zum 05.09.2026
+gab es die Variable nicht: `server/src/utils/jwt.ts` fiel auf ein hartkodiertes
+`dev-jwt-secret-change-in-production` zurück, das auch im ausgelieferten `dist/` stand.
+Weil Produktion **und** Green denselben Wert benutzten, akzeptierte die Produktion ein auf
+Green erzeugtes Admin-Token — und Green trug den Seed-Admin `admin`/`admin123`, weil dort
+`DATABASE_PATH` fehlte und der Server auf einer frischen `development.db` startete.
+
+Der Riegel prüft deshalb **nicht** `NODE_ENV === 'production'` wie der bei
+`SESSION_SECRET`: Green läuft mit `staging` und wäre damit weiter offen. Stattdessen eine
+Positivliste in `server/src/utils/environment.ts` — Ersatzwerte gelten nur, wenn `NODE_ENV`
+**nicht gesetzt**, `development` oder `test` ist. Der ungesetzte Fall muss bleiben: Der
+Server lädt kein `dotenv`, `server/.env.development` wird nie eingelesen, lokal ist
+`NODE_ENV` also leer.
+
+Jede Instanz erzeugt und persistiert ihren Schlüssel in ihrer eigenen `.env`
+(`TimeTracking-Clean/server/` bzw. `TimeTracking-Green/server/`). **Nie
+vereinheitlichen** — ein gemeinsames GitHub-Secret stellte die Kette wieder her.
+
+Ebenso neu: `SEED_ADMIN_PASSWORD`. Ohne die Variable legt `seedDatabase()` außerhalb von
+Entwicklung und Test **keinen** Administrator mehr an, sondern bricht den Start ab. Auf
+Datenbanken mit vorhandenem `admin` wird die Prüfung nie erreicht.
 
 ## Deployment
 

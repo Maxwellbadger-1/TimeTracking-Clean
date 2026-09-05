@@ -9,6 +9,64 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### 🔒 Security
+
+#### Ein auf dem Testserver erzeugtes Admin-Token wurde von der Produktion akzeptiert
+**Was:** Zwei Befunde der Sicherheitsprüfung vom 05.09.2026 griffen ineinander. Der
+Green-Server (Port 3001) lief ohne gesetztes `DATABASE_PATH` — `deploy-staging.yml` führte
+die Variable an keiner Stelle — und startete deshalb auf einer frisch angelegten
+`development.db`, die `seedDatabase()` beim Start mit dem Administrator
+`admin`/`admin123` bestückte. Gleichzeitig war `JWT_SECRET` auf **beiden** Instanzen nicht
+gesetzt, und `server/src/utils/jwt.ts` fiel auf ein hartkodiertes
+`dev-jwt-secret-change-in-production` zurück, das auch im ausgelieferten `dist/` stand.
+Beide Server signierten also mit demselben bekannten Schlüssel: Wer sich auf Green als
+Administrator anmeldete, hielt ein Token, das die **Produktion** annahm. Zwei
+HTTP-Requests, keine besondere Fähigkeit nötig.
+
+**Nicht ausprobiert** — die Kette folgt zwingend aus dem Quelltext. Ob sie jemand genutzt
+hat, ist nicht feststellbar.
+
+**Sofort geschehen (05.09.2026, 07:34 UTC, vor diesem Fix):** Port 3001 in der Firewall
+geschlossen, Green gestoppt. Die Produktion blieb dabei unberührt und lief durch.
+
+**Jetzt:**
+- `JWT_SECRET` ist Pflicht — ohne die Variable startet der Server nicht. Der Riegel prüft
+  bewusst nicht auf `production`: Green läuft mit `NODE_ENV=staging` und wäre so weiter
+  offen geblieben. Stattdessen gilt eine Positivliste — Ersatzwerte nur, wenn `NODE_ENV`
+  nicht gesetzt, `development` oder `test` ist.
+- Beide Deploy-Workflows erzeugen das Secret einmalig und **persistieren** es in der
+  jeweiligen `.env`, nicht bei jedem Deployment neu. Weil die beiden `.env` in getrennten
+  Verzeichnissen liegen, bekommen Produktion und Green zwangsläufig **verschiedene**
+  Schlüssel — genau das bricht die Kette.
+- `deploy-staging.yml` setzt `DATABASE_PATH=/home/ubuntu/database-staging.db`. **Nicht**
+  die Produktionsdatei: beide Instanzen teilen sich eine Maschine, und zwei Prozesse auf
+  einer SQLite-Datei sind der Mechanismus, der die WAL des laufenden Servers abhängt.
+- Der Seed legt außerhalb von Entwicklung und Test keinen Administrator mit
+  Standardpasswort mehr an; ohne `SEED_ADMIN_PASSWORD` bricht der Start ab. Das Passwort
+  steht auch nicht mehr im Klartext im Serverlog.
+
+**Folge beim ersten Deployment:** Die Schlüsselrotation macht alle bestehenden Anmeldungen
+ungültig — **alle Nutzer werden einmalig abgemeldet**. Beabsichtigt, und vorher
+anzukündigen.
+
+#### Feiertage konnten ohne Anmeldung angelegt und gelöscht werden
+**Was:** `POST /api/holidays` und `DELETE /api/holidays/:id` trugen keine
+Zugriffsprüfung, obwohl beide im Quelltext seit jeher als „Admin only" bezeichnet waren.
+Das ist nicht kosmetisch: Ein Feiertag setzt das Tagessoll auf 0 Stunden und überschreibt
+dabei jede andere Regel — ein erfundener oder gelöschter Feiertag verschiebt die
+Überstunden **aller** Mitarbeiter.
+
+**Jetzt:** Beide Routen liegen hinter Anmeldung und Administratorrolle. Dabei fiel der
+umgekehrte Fehler auf: `/api/holidays/coverage` und die beiden `sync`-Routen prüften die
+Rolle, ohne vorher das Token auszuwerten — für die Desktop-App antworteten sie deshalb
+mit „Nicht angemeldet". Auch das ist behoben. Die reine Leseroute `GET /api/holidays`
+bleibt unverändert offen; sie liefert deutsche Feiertage und kein Personendatum.
+
+**Noch offen:** Vier weitere Befunde (Selbstgenehmigung von Abwesenheiten,
+Gesundheitsdaten in der Teamansicht, Benachrichtigungs-IDOR, JWT prüft den Nutzerstatus
+nicht) sind für Phase 15 vorgesehen; WebSocket-Authentifizierung und TLS für Phase 16,
+weil beide ohne neue Desktop-Version die Clients der Fassung 1.9.1 brechen.
+
 ### 🐛 Fixed
 
 #### Backup-Dateinamen trugen UTC statt Ortszeit — nachts den Vortag

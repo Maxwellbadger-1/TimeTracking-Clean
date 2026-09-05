@@ -119,7 +119,8 @@ NODE_ENV=production
 PORT=3000
 TZ=Europe/Berlin
 DATABASE_PATH=/home/ubuntu/databases/production.db
-SESSION_SECRET=<secure-random>
+SESSION_SECRET=<secure-random>   # ohne: Server startet nicht
+JWT_SECRET=<secure-random>       # ohne: Server startet nicht (seit 05.09.2026)
 ```
 
 **Staging (Green Server - Port 3001, ON-DEMAND ONLY):**
@@ -131,9 +132,30 @@ cd /home/ubuntu/TimeTracking-Green/server
 NODE_ENV=staging
 PORT=3001
 TZ=Europe/Berlin
-DATABASE_PATH=/home/ubuntu/databases/production.db  # Green uses COPY of production data, synced via /sync-green
+DATABASE_PATH=/home/ubuntu/database-staging.db   # EIGENE Datei, siehe Warnung unten
 SESSION_SECRET=<secure-random>
+JWT_SECRET=<secure-random>       # MUSS sich vom Produktionswert unterscheiden
 ```
+
+> **🛑 Korrektur vom 05.09.2026 — hier stand bis zur Sicherheitsprüfung
+> `DATABASE_PATH=/home/ubuntu/databases/production.db` mit dem Zusatz „Green uses COPY of
+> production data".** Das war falsch und gefährlich: Produktion und Green laufen auf
+> **einer** Maschine (129.159.8.19, beide Workflows nutzen dasselbe `secrets.ORACLE_HOST`).
+> Zwei Prozesse auf einer SQLite-Datei sind genau der Mechanismus, der die WAL des
+> laufenden Servers abhängt — zweimal geschehen, siehe
+> `.planning/debug/db-stabilisierung-20260818.md` und
+> `.planning/debug/wal-abgehaengt-20260827.md`. Green bekommt eine **eigene** Datei; die
+> Produktionsdaten kommen als Kopie über `/sync-green` dorthin, nicht über einen
+> gemeinsamen Pfad. Der Wert deckt sich mit `.claude/commands/green.md:129` und
+> `.claude/commands/sync-green.md:86` und steht seit dem 05.09.2026 auch in
+> `deploy-staging.yml`.
+>
+> **Ebenso neu: `JWT_SECRET`.** Bis zum 05.09.2026 gab es diese Variable nicht; der Code
+> fiel auf einen hartkodierten Wert zurück, den beide Instanzen benutzten — die Produktion
+> akzeptierte deshalb ein auf Green erzeugtes Admin-Token. Jede Instanz erzeugt und
+> persistiert ihren eigenen Schlüssel in ihrer eigenen `.env`. **Sie dürfen nicht
+> vereinheitlicht werden** (etwa über ein gemeinsames GitHub-Secret) — das stellte die
+> Kette wieder her.
 
 **⚠️ Green Server Critical Notes:**
 
