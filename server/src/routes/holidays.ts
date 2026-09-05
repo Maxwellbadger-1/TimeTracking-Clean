@@ -12,7 +12,31 @@ import {
   getEarliestHireYear,
   getMaxHolidayYear
 } from '../services/holidayService.js';
-import { requireAdmin } from '../middleware/auth.js';
+import { requireAuth, requireAdmin } from '../middleware/auth.js';
+
+/**
+ * ZUR MIDDLEWARE-REIHENFOLGE IN DIESER DATEI (Vuln 3, Sicherheitspruefung 05.09.2026):
+ *
+ * `requireAdmin` (middleware/auth.ts:70) liest ausschliesslich `req.session?.user` und
+ * prueft KEIN Token. Das JWT wird erst von `requireAuth` (auth.ts:24-45) in die Session
+ * gespiegelt; der Kopfkommentar dort sagt es ausdruecklich: "Must be used AFTER
+ * requireAuth". Beide gehoeren deshalb immer als Paar an die Route - kanonisches Muster:
+ * routes/absences.ts:478-479.
+ *
+ * Zwei getrennte Fehler standen hier:
+ * 1. POST / und DELETE /:id trugen ueberhaupt keine Middleware, obwohl ihr Kommentar
+ *    "(Admin only)" behauptete. Jeder unauthentifizierte Aufrufer konnte Feiertage
+ *    anlegen und loeschen - und ein Feiertag setzt das Tagessoll auf 0 h
+ *    (utils/workingDays.ts, Feiertag ueberschreibt alles), veraendert also die
+ *    Ueberstundenberechnung aller Mitarbeiter.
+ * 2. /coverage, /sync/:year und /sync trugen NUR requireAdmin. Fuer die Desktop-App, die
+ *    sich per Bearer-Token anmeldet, antworteten sie damit 401 - der Riegel war zu streng
+ *    statt zu lasch, aber ebenso falsch.
+ *
+ * GET / bleibt bewusst offen: deutsche Feiertage sind kein Personendatum, und die Route
+ * zu schliessen brauechte einen Nachweis, dass kein Client sie vor der Anmeldung laedt.
+ * Das gehoert in einen eigenen Vorgang, nicht in einen Hotfix.
+ */
 
 const router = express.Router();
 
@@ -58,7 +82,7 @@ const router = express.Router();
    * POST /api/holidays (Admin only)
    * Create a new holiday
    */
-  router.post('/', (req, res) => {
+  router.post('/', requireAuth, requireAdmin, (req, res) => {
     try {
       const { date, name, federal = 1 } = req.body;
 
@@ -103,7 +127,7 @@ const router = express.Router();
    * DELETE /api/holidays/:id (Admin only)
    * Delete a holiday
    */
-  router.delete('/:id', (req, res) => {
+  router.delete('/:id', requireAuth, requireAdmin, (req, res) => {
     try {
       const { id } = req.params;
 
@@ -134,7 +158,7 @@ const router = express.Router();
    * GET /api/holidays/coverage (Admin only)
    * Get holiday coverage information (which years are loaded)
    */
-  router.get('/coverage', requireAdmin, (_req, res) => {
+  router.get('/coverage', requireAuth, requireAdmin, (_req, res) => {
     try {
       const earliestHireYear = getEarliestHireYear();
       const maxYear = getMaxHolidayYear();
@@ -169,7 +193,7 @@ const router = express.Router();
    * POST /api/holidays/sync/:year (Admin only)
    * Manually load holidays for a specific year from API
    */
-  router.post('/sync/:year', requireAdmin, async (req, res) => {
+  router.post('/sync/:year', requireAuth, requireAdmin, async (req, res) => {
     try {
       const year = parseInt(req.params.year, 10);
 
@@ -199,7 +223,7 @@ const router = express.Router();
    * POST /api/holidays/sync (Admin only)
    * Trigger auto-update (checks and loads missing years)
    */
-  router.post('/sync', requireAdmin, async (_req, res) => {
+  router.post('/sync', requireAuth, requireAdmin, async (_req, res) => {
     try {
       await autoUpdateHolidays();
 
