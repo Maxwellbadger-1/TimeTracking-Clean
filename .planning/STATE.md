@@ -310,6 +310,39 @@ aller Phasen gesammelt ans Milestone-Ende nach Phase 14 verlagert.
 
 ## Ungeplante Eingriffe (Produktion)
 
+- **2026-09-05 Sicherheitsprüfung der Gesamtanwendung — Sofortmaßnahme Stufe 0 (erledigt):** Eine
+  Prüfung über den gesamten Bestand (3 Scan-Agenten, je Befund eine unabhängige
+  Falsch-Positiv-Gegenprüfung, Meldeschwelle Konfidenz ≥ 8) ergab 9 bestätigte Befunde:
+  1× CRITICAL, 4× HIGH, 4× MEDIUM. Verworfen: `GET /api/users/active` (LOW, Konfidenz 7) und
+  die Tauri-CSP-Konfiguration (Konfidenz 6). Sauber befunden: SQL-Injection (70 Stellen einzeln
+  nachgelesen), Command-Injection, Path-Traversal, Deserialisierung, bcrypt, Session-Regeneration.
+  **Die dringlichste Erkenntnis war eine Kette aus zwei Befunden:** Green (Port 3001) lief ohne
+  gesetztes `DATABASE_PATH` auf `development.db` und trug damit den Seed-Admin
+  `admin`/`admin123` (belegt in `09.1-NACHWEIS-STAGING.md`, Abschnitt 10, HTTP 200) — und weil
+  `JWT_SECRET` auf **beiden** Instanzen nicht gesetzt ist und der Code auf das hartkodierte
+  `dev-jwt-secret-change-in-production` (`server/src/utils/jwt.ts:11`, auch in `dist/`)
+  zurückfällt, akzeptierte die **Produktion** ein auf Green erzeugtes Admin-Token. Zwei HTTP-Requests,
+  keine Angreiferfähigkeit nötig. Nicht ausprobiert — die Kette folgt zwingend aus dem Quelltext.
+  **Ausgeführt am 05.09.2026 07:34 UTC nach ausdrücklicher Freigabe:** `ufw delete allow 3001`
+  (nur noch Port 3000 offen) und `pm2 stop timetracking-staging` + `pm2 save` (überlebt Neustart).
+  **Produktion nachweislich unberührt:** PID 39243 unverändert, Dateizeiger ohne `(deleted)`,
+  Health HTTP 200 in 2,0 ms. Green wurde per SIGTERM gestoppt, der WAL-Prüfpunkt lief also regulär.
+  **Lesende Bestandsaufnahme:** sechs `TimeTracking-*`-Verzeichnisse, 1,75 GB, 328 `.db`-Dateien —
+  Datenbanken in Produktionsgröße (1.740.800 B) liegen **ausschließlich** in
+  `TimeTracking-Clean/backups`; in BLUE, GREEN, Green, Staging und dem Februar-Backup ist keine
+  `.db` größer als 500 KB, dort liegt also keine Kopie echter Personaldaten.
+  **Offen — Stufe 1 (Hotfix, `/gsd:quick`):** Vuln 1 `JWT_SECRET` (Fallback raus, Produktionsriegel,
+  Secret in beiden Workflows erzeugen und persistieren), Vuln 3 Feiertags-Routen ohne Auth
+  (`routes/holidays.ts:61,106`), Vuln 9 Seed-Härtung, `DATABASE_PATH` in `deploy-staging.yml`.
+  Die Secret-Rotation meldet alle Nutzer ab — beabsichtigt, aber anzukündigen.
+  **Offen — Stufe 2 (Phase 15):** Vuln 4 Selbstgenehmigung von Abwesenheiten
+  (`routes/absences.ts:431`), Vuln 6 Gesundheitsdaten in `/api/absences/team`, Vuln 7
+  Benachrichtigungs-IDOR, Vuln 8 JWT prüft `status` nicht. Serverseitig, kein Client, kein Schema.
+  **Offen — Stufe 3 (Phase 16, mit Desktop-Release v1.9.2):** Vuln 2 WebSocket-Authentifizierung,
+  Vuln 5 TLS. Beide brechen v1.9.1-Clients, wenn sie ohne neue Desktop-Version ausgeliefert werden.
+  Nebenbefund: `PROJECT_SPEC.md:2048` und `PROJECT_STATUS.md:621` sichern „HTTPS + TLS 1.3" bzw.
+  „Data Encryption 🟢 Active" zu — beides existiert nicht und ist zu korrigieren.
+
 - **2026-08-18 DB-Stabilisierung:** Zwei verwaiste WAL-Dateien machten `production.db` nicht mehr
   neustartfähig (`SQLITE_CORRUPT` bei jedem neuen Verbindungsaufbau; der laufende Server hielt
   nur noch gelöschte Dateihandles). Ursache: Der Cronjob `fix-overtime.ts` öffnete dieselbe DB
