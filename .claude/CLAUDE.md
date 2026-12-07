@@ -1,6 +1,6 @@
 # TimeTracking System — Entwicklungsleitlinien
 
-**Stand:** 2026-09-02 · Milestone v3.0 ausgeliefert · Desktop v1.9.1 · Server `e4866a4`
+**Stand:** 2026-12-07 · Milestone v3.0 ausgeliefert · Desktop v1.9.2 · Server `b6c2b20`
 (Phase 9.1 Betriebs-Härtung abgeschlossen, D-17 belegt)
 
 ---

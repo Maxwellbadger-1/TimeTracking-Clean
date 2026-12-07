@@ -1,8 +1,8 @@
 # Project Status Dashboard
 
-**Last Updated:** 2026-08-29
-**Version:** v1.9.1 (Desktop released) · Server auf `e4866a4` (deployed 2026-08-29, Phase 9.1
-Betriebs-Härtung)
+**Last Updated:** 2026-12-07
+**Version:** v1.9.2 (Desktop released 2026-12-07) · Server auf `b6c2b20` (deployed 2026-12-07,
+Jahreswechsel-Härtung + Urlaub über den Jahreswechsel)
 **Status:** 🟢 Healthy - 2-Tier Workflow Operational
 
 ---
@@ -442,6 +442,8 @@ geschlossen durch Plan 14-02, siehe `14-WR07-ENTSCHEIDUNG.md`.
 
 | Date | Version | Type | Changes | Status |
 |------|---------|------|---------|--------|
+| 2026-12-07 | v1.9.2 | PATCH | **Urlaub über den Jahreswechsel im Antragsformular.** Prüfung je Kalenderjahr statt Gesamttage gegen den Rest des laufenden Jahres (vorher blockiert: 6 Tage Rest, 28.12.–08.01. = 4 + 4 Tage). Vorschau zeigt die Aufteilung, Meldung nennt die angelegten Teilanträge. Keine Server-/Datenänderung. Release-Lauf `47832483943` success (4 Plattformen), 16 Artefakte, `latest.json` 1.9.2 mit 11 signierten Plattformschlüsseln | ✅ Released |
+| 2026-12-07 | Server `b6c2b20` | Server-Deployment | **Jahreswechsel-Härtung + Urlaubsaufteilung am 31.12.** (CHANGELOG [Unreleased] Punkte 1–6) plus Security-Commits vom 05.09. (neues `JWT_SECRET` → alle Nutzer einmal neu anmelden). Lauf `47803694781` success; Health ok, Migrationen „up to date“ (keine erneut ausgeführt), Neuberechnung 15/0; Predeploy-Backup `production.predeploy_20261207_104813.db` | ✅ Deployed (Server) |
 | 2026-08-29 | Server `e4866a4` | Server-Deployment | **Betriebs-Härtung Phase 9.1.** Nächtliche Überstunden-Neuberechnung vom externen Cronjob (`fix-overtime.ts`, 03:00 Uhr, eigener Prozess) in den Serverprozess selbst verlagert (03:15 Uhr Europe/Berlin, geteilte Verbindung, Fehlerisolierung je Nutzer); beide externen crontab-Einträge entfernt (verifiziert: `crontab -l` zeigt nur noch den unveränderten wöchentlichen `sync-prod-to-staging`); `PRAGMA busy_timeout = 5000` zentral gesetzt; `server/scripts/` nach `server/src/scripts/` aufgelöst und typisiert. Nach dem Deployment sind die Dateizeiger der Produktionsdatenbank erstmals seit dem 27.08. wieder regulär verknüpft (kein `(deleted)` mehr) — die Beobachtung über mindestens zwei Nächte läuft noch (Plan 09.1-08). GitHub-Actions-Lauf `33270724872` formal `failure` (Health-Check-Wettlauf, kein Codedefekt, siehe `deferred-items.md` Plan 09.1-07 Befund 4); Server unabhängig als gesund bestätigt (`HTTP 200`, 19:31:48 UTC). Nachweis: `.planning/phases/09.1-journal-backfill-und-betriebs-h-rtung/09.1-NACHWEIS-PRODUKTION.md` | ✅ Deployed (Server) |
 | 2026-08-28 | v1.9.1 | PATCH | **Fehlerbehebung aus dem Vorfall vom 27.08.** Heruntergeladene Datenbank-Sicherungen sind wieder brauchbar — der HTTP-Client der Desktop-App las Binärantworten als UTF-8-Text und zerstörte sie dabei (+8–10 % Größe); Sicherungen auf dem Server waren nie betroffen, CSV-/DATEV-Exporte ebenso wenig. Dazu setzt der Server bei `SIGTERM`/`SIGINT` jetzt einen `wal_checkpoint(TRUNCATE)` und schließt die Verbindung, bevor er endet. Keine fachlichen Änderungen, keine Migration. Serverstand `bbaac01`, Release mit 17 Artefakten, `latest.json` mit vier signierten Plattformschlüsseln (alle HTTP 200) | ✅ Released |
 | 2026-08-26 | v1.9.0 | MINOR | **Milestone v3.0 — Historisierte Arbeitszeitmodelle.** Stundenwechsel ab Stichtag mit Vorschau vor dem Speichern; Zeiträume korrigierbar und löschbar mit Storno statt Löschung; Differenz als eigene Buchung im Kontoauszug; Wochenstunden nicht mehr an der Historie vorbei änderbar. Dazu die Blocker aus Phase 14.1 (Zukunftsdeckelung, Krankmeldungs-Gutschrift, Historien-Export) und die elf Abnahmebefunde aus Phase 14.2. Serverstand `eaf5f5c` bereits am 26.08. über `deploy-server.yml` in Produktion — dieses Release liefert den Desktop-Anteil nach | ✅ Released |
