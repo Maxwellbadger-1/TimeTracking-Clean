@@ -58,6 +58,16 @@ Rest 2026 = Vorschau für alle 15 Mitarbeiter, Konto = Journal, zweiter Lauf buc
    der Sicherungskopie: 28.12.2026–08.01.2027 → 4 Tage aus 2026, 4 Tage aus 2027 (Neujahr und
    Hl. Drei Könige ausgenommen), Übertrag 2027 zieht von 6 auf 2 nach.
 
+7. **Überzogener Urlaub wurde beim Jahreswechsel erlassen** (`calculateCarryover`: negativer
+   Rest → Übertrag 0). **Jetzt (Anwenderentscheidung „+ und − 1:1, nichts genullt"):** ab
+   Zieljahr 2027 geht der Rest 1:1 ins Folgejahr, auch im Minus (`calculateCarryoverIntoYear`)
+   — bei Jahreswechsel, Kontoanlage und Nachführung, jeweils als `carryover`-Buchung im
+   Journal. Admin-Eingabe: zulässig ist 0 … Vorjahresrest (ein Minus darf erlassen, keines
+   erfunden werden; `assertCarryoverAllowed`). Bis 2026 unverändert. Laut Sicherung vom
+   07.12.2026 ist aktuell kein Konto im Minus — die Änderung verschiebt heute keinen Wert.
+   Überstunden waren nie betroffen (Saldo läuft kumulativ, Plus wie Minus). 6 neue Tests;
+   Suite: dieselben 5 roten Tests wie vor allen Änderungen.
+
 ### 🔒 Security
 
 #### Ein auf dem Testserver erzeugtes Admin-Token wurde von der Produktion akzeptiert
@@ -330,6 +340,22 @@ Nächte (inklusive des 03:15-Laufs im Serverprozess) ist Gegenstand von Plan 09.
   Server, der noch initialisierte — `curl` scheiterte mit Exitcode 7. Eigene Nachprüfung
   (19:29:55 UTC) und unabhängige Prüfung durch den Orchestrator (19:31:48 UTC) bestätigen HTTP
   200. Siehe `deferred-items.md`, Plan 09.1-07, Befund 4.
+
+---
+
+## [1.9.3] - 2026-12-07
+
+Desktop-Nachzug zu Punkt 7 oben (Urlaubsübertrag 1:1 auch im Minus). Keine Datenänderung.
+
+### 🐛 Fixed
+
+#### Admin-Formular „Urlaubskonto bearbeiten" lässt negativen und halben Übertrag zu
+**Was:** Das Formular wies jeden negativen Übertrag ab („Übertrag darf nicht negativ sein")
+und schnitt Nachkommastellen mit `parseInt` ab. Mit dem Minus-Übertrag ab 2027 hätte ein
+Admin ein solches Konto nicht mehr speichern können (auch nicht, um nur den Anspruch zu
+ändern), und ein Übertrag von 2,5 Tagen wäre beim Speichern still zu 2 geworden.
+**Jetzt:** `parseFloat`, `step="any"`, kein `min`; den zulässigen Bereich prüft der Server.
+`npx tsc --noEmit` sauber.
 
 ---
 
