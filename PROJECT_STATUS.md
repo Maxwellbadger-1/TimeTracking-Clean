@@ -1,8 +1,8 @@
 # Project Status Dashboard
 
 **Last Updated:** 2026-12-07
-**Version:** v1.9.2 (Desktop released 2026-12-07) · Server auf `b6c2b20` (deployed 2026-12-07,
-Jahreswechsel-Härtung + Urlaub über den Jahreswechsel)
+**Version:** v1.9.3 (Desktop released 2026-12-07) · Server auf `7e7c97b` (deployed 2026-12-07,
+Jahreswechsel-Härtung, Urlaub über den Jahreswechsel, Übertrag 1:1 inkl. Minus)
 **Status:** 🟢 Healthy - 2-Tier Workflow Operational
 
 ---
@@ -442,6 +442,7 @@ geschlossen durch Plan 14-02, siehe `14-WR07-ENTSCHEIDUNG.md`.
 
 | Date | Version | Type | Changes | Status |
 |------|---------|------|---------|--------|
+| 2026-12-07 | v1.9.3 + Server `7e7c97b` | PATCH | **Urlaubsübertrag 1:1 auch im Minus** (Anwenderentscheidung). Ab Zieljahr 2027 kein Nullen eines negativen Rests mehr; Admin-Formular erlaubt negativen/halben Übertrag. Deploy `47838899454` success (Health ok, Migrationen „up to date“, Neuberechnung 16/0, WAL verknüpft, Backup `production.predeploy_20261207_141136.db`); Release `47838905639` success, 17 Artefakte, `latest.json` 1.9.3 mit 11 signierten Plattformschlüsseln | ✅ Released + Deployed |
 | 2026-12-07 | v1.9.2 | PATCH | **Urlaub über den Jahreswechsel im Antragsformular.** Prüfung je Kalenderjahr statt Gesamttage gegen den Rest des laufenden Jahres (vorher blockiert: 6 Tage Rest, 28.12.–08.01. = 4 + 4 Tage). Vorschau zeigt die Aufteilung, Meldung nennt die angelegten Teilanträge. Keine Server-/Datenänderung. Release-Lauf `47832483943` success (4 Plattformen), 16 Artefakte, `latest.json` 1.9.2 mit 11 signierten Plattformschlüsseln | ✅ Released |
 | 2026-12-07 | Server `b6c2b20` | Server-Deployment | **Jahreswechsel-Härtung + Urlaubsaufteilung am 31.12.** (CHANGELOG [Unreleased] Punkte 1–6) plus Security-Commits vom 05.09. (neues `JWT_SECRET` → alle Nutzer einmal neu anmelden). Lauf `47803694781` success; Health ok, Migrationen „up to date“ (keine erneut ausgeführt), Neuberechnung 15/0; Predeploy-Backup `production.predeploy_20261207_104813.db` | ✅ Deployed (Server) |
 | 2026-08-29 | Server `e4866a4` | Server-Deployment | **Betriebs-Härtung Phase 9.1.** Nächtliche Überstunden-Neuberechnung vom externen Cronjob (`fix-overtime.ts`, 03:00 Uhr, eigener Prozess) in den Serverprozess selbst verlagert (03:15 Uhr Europe/Berlin, geteilte Verbindung, Fehlerisolierung je Nutzer); beide externen crontab-Einträge entfernt (verifiziert: `crontab -l` zeigt nur noch den unveränderten wöchentlichen `sync-prod-to-staging`); `PRAGMA busy_timeout = 5000` zentral gesetzt; `server/scripts/` nach `server/src/scripts/` aufgelöst und typisiert. Nach dem Deployment sind die Dateizeiger der Produktionsdatenbank erstmals seit dem 27.08. wieder regulär verknüpft (kein `(deleted)` mehr) — die Beobachtung über mindestens zwei Nächte läuft noch (Plan 09.1-08). GitHub-Actions-Lauf `33270724872` formal `failure` (Health-Check-Wettlauf, kein Codedefekt, siehe `deferred-items.md` Plan 09.1-07 Befund 4); Server unabhängig als gesund bestätigt (`HTTP 200`, 19:31:48 UTC). Nachweis: `.planning/phases/09.1-journal-backfill-und-betriebs-h-rtung/09.1-NACHWEIS-PRODUKTION.md` | ✅ Deployed (Server) |
