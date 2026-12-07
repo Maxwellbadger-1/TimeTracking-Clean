@@ -343,6 +343,30 @@ Nächte (inklusive des 03:15-Laufs im Serverprozess) ist Gegenstand von Plan 09.
 
 ---
 
+## [1.9.4] - 2026-12-07
+
+Reine Anzeige. Keine Serveränderung, keine Datenänderung.
+
+### 🐛 Fixed
+
+#### Dashboard zeigt den Überstunden-Übertrag aus dem Vorjahr
+**Was:** `BalanceSummaryWidget.tsx` setzte den Übertrag fest auf `0` („We don't have this data
+from the new endpoint") — obwohl `GET /api/overtime/balance/:userId/year/:year` ihn als
+`carryoverFromPreviousYear` liefert. Zusätzlich zeigte „Saldo {Jahr}" denselben Wert wie der
+Gesamtsaldo. Folge ab dem 01.01.2027: Wer mit +40 h aus 2026 kam, sah „Saldo 2027: +40 h"
+ohne Übertragszeile — als hätte er das im neuen Jahr erarbeitet. Der Gesamtsaldo war immer
+richtig.
+**Jetzt:** `useOvertimeReport` reicht `carryoverFromPreviousYear` durch; das Widget zeigt
+„Übertrag aus {Vorjahr}", „Erarbeitet {Jahr}" (= Gesamt − Übertrag) und den unveränderten
+Gesamtsaldo. Nachgerechnet auf der Sicherung vom 07.12.2026: alle 15 aktiven Konten heute mit
+Übertrag 0 (Einstellung 2026) — Anzeige heute unverändert; ab Januar z. B. Übertrag
++264,50 h / Erarbeitet 0,00 h / Gesamt +264,50 h.
+
+#### Veralteter Hinweis „max. 5 Tage" in der Urlaubs-Massenanlage
+Text in `BulkInitializeModal.tsx` an die Regel ab 2027 angepasst (1:1, auch im Minus).
+
+---
+
 ## [1.9.3] - 2026-12-07
 
 Desktop-Nachzug zu Punkt 7 oben (Urlaubsübertrag 1:1 auch im Minus). Keine Datenänderung.
