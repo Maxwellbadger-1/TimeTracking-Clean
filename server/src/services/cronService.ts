@@ -1,6 +1,6 @@
 import * as cron from 'node-cron';
 import { createBackup } from './backupService.js';
-import { performYearEndRollover } from './yearEndRolloverService.js';
+import { ensureYearEndRolloverForCurrentYear } from './yearEndRolloverService.js';
 import { runOvertimeRecalcForAllUsers } from './overtimeRecalcRunner.js';
 import logger from '../utils/logger.js';
 
@@ -73,16 +73,17 @@ export function getSchedulerStatus(): { running: boolean; schedule: string } {
 /**
  * Start year-end rollover scheduler
  *
- * PROFESSIONAL STANDARD (Personio, DATEV, SAP):
- * - Runs automatically at 00:05 AM on January 1st (Europe/Berlin timezone)
- * - Transfers vacation days and overtime hours to new year
- * - Creates audit trail for compliance
+ * NACHHOLEND STATT EINMALIG (07.12.2026): Bis dahin feuerte der Zeitplan genau einmal im
+ * Jahr ('5 0 1 1 *'). Lief der Server um 00:05 Uhr am 1. Januar nicht, oder scheiterte der
+ * Lauf, gab es keinen zweiten Versuch. Jetzt prüft der Zeitplan TÄGLICH um 00:05 Uhr
+ * (Europe/Berlin), ob der Jahreswechsel des laufenden Jahres schon erfolgreich protokolliert
+ * ist; im Januar wird er sonst ausgeführt. Außerhalb des Januars tut die Prüfung nichts.
+ * Zusätzlich prüft server.ts beim Start — ein Neustart in der Silvesternacht holt den Lauf
+ * also sofort nach. Die Entscheidung liegt vollständig in
+ * ensureYearEndRolloverForCurrentYear() (idempotent über das Audit-Protokoll).
  *
- * CRITICAL: Uses Europe/Berlin timezone!
- * This ensures rollover happens at midnight German time (not UTC!)
- *
- * Cron format: minute hour day month weekday
- * "5 0 1 1 *" = At 00:05 on January 1st
+ * Das Jahr kommt aus getCurrentDate() (Berliner Zeit), nicht aus `new Date().getFullYear()`
+ * — Letzteres hätte ohne gesetztes TZ um 00:05 Ortszeit noch das alte Jahr geliefert.
  */
 export function startYearEndRolloverScheduler(): void {
   if (yearEndRolloverTask) {
@@ -90,31 +91,11 @@ export function startYearEndRolloverScheduler(): void {
     return;
   }
 
-  // Schedule: January 1st at 00:05 AM (5 minutes after midnight)
-  // We wait 5 minutes to ensure all time entries from Dec 31st are finalized
   yearEndRolloverTask = cron.schedule(
-    '5 0 1 1 *',
+    '5 0 * * *',
     () => {
-      logger.info('🎊 Automated year-end rollover started...');
       try {
-        const currentYear = new Date().getFullYear();
-        const result = performYearEndRollover(currentYear);
-
-        if (result.success) {
-          logger.info(
-            {
-              year: result.year,
-              vacationUsers: result.vacationUsersProcessed,
-              overtimeUsers: result.overtimeUsersProcessed,
-            },
-            '✅ Automated year-end rollover completed successfully'
-          );
-        } else {
-          logger.error(
-            { errors: result.errors },
-            '❌ Automated year-end rollover failed'
-          );
-        }
+        ensureYearEndRolloverForCurrentYear('zeitplan');
       } catch (error) {
         logger.error({ err: error }, '❌ Automated year-end rollover crashed');
       }
@@ -125,7 +106,7 @@ export function startYearEndRolloverScheduler(): void {
   );
 
   logger.info(
-    '✅ Year-end rollover scheduler started (January 1st at 00:05 AM Europe/Berlin)'
+    '✅ Year-end rollover scheduler started (täglich 00:05 Europe/Berlin, wirksam im Januar, nachholend)'
   );
 }
 
@@ -150,7 +131,7 @@ export function getYearEndRolloverSchedulerStatus(): {
 } {
   return {
     running: yearEndRolloverTask !== null,
-    schedule: '5 0 1 1 * (January 1st at 00:05 AM)',
+    schedule: '5 0 * * * (täglich 00:05, wirksam im Januar, nachholend)',
     timezone: 'Europe/Berlin',
   };
 }

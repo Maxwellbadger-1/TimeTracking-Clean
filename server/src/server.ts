@@ -35,6 +35,7 @@ import adminRoutes from './routes/admin.js';
 import { errorHandler, notFoundHandler } from './middleware/errorHandler.js';
 import { performanceMonitor } from './middleware/performanceMonitor.js';
 import { startBackupScheduler, startYearEndRolloverScheduler, startOvertimeRecalcScheduler } from './services/cronService.js';
+import { ensureYearEndRolloverForCurrentYear } from './services/yearEndRolloverService.js';
 import { runOvertimeRecalcForAllUsers } from './services/overtimeRecalcRunner.js';
 import { initializeHolidays, autoUpdateHolidays } from './services/holidayService.js';
 import { initializeWebSocket } from './websocket/server.js';
@@ -303,8 +304,19 @@ async function startServer() {
     // Start automated backup scheduler
     startBackupScheduler();
 
-    // Start year-end rollover scheduler (January 1st at 00:05 AM Europe/Berlin)
+    // Jahreswechsel-Zeitplan: täglich 00:05 Europe/Berlin, wirksam im Januar, nachholend.
     startYearEndRolloverScheduler();
+
+    // Jahreswechsel beim Start nachholen, falls im Januar noch keiner erfolgreich lief
+    // (Server war in der Silvesternacht unten, Neustart, erster Versuch gescheitert).
+    // Außerhalb des Januars ein reiner Lesezugriff aufs Monatsfeld — keine Wirkung.
+    // NACH runMigrations(): der Lauf schreibt in vacation_*/overtime_balance.
+    // Fehler dürfen den Start nicht verhindern — der Zeitplan versucht es nachts erneut.
+    try {
+      ensureYearEndRolloverForCurrentYear('serverstart');
+    } catch (error) {
+      logger.error({ err: error }, '❌ Jahreswechsel-Prüfung beim Start fehlgeschlagen');
+    }
 
     // Start overtime recalculation scheduler (WR-05, D-01, D-02) - daily at 03:15 AM
     // Europe/Berlin, im Serverprozess ueber die geteilte Verbindung statt als eigener

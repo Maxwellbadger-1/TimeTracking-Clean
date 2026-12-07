@@ -487,6 +487,32 @@ export function getOvertimeBalance(userId: number): number {
 }
 
 /**
+ * Überstundensaldo VOR einem Monat — Summe aller Monate `< month` aus `overtime_balance`.
+ *
+ * Das ist der Übertrag zum Jahresanfang, wenn `month` ein Januar ist (`'2027-01'` →
+ * Stand am 31.12.2026, alle Vorjahre kumuliert). Gleiche Quelle und gleiche Formel wie
+ * `getOvertimeBalance()`, nur mit Obergrenze — Jahresansicht, Monatsverlauf und Gesamtsaldo
+ * können dadurch nicht mehr auseinanderlaufen.
+ *
+ * WARUM NICHT `overtime_balance.carryoverFromPreviousYear`: Diese Spalte wird beim
+ * Jahreswechsel einmal geschrieben und danach nie nachgeführt. Jede spätere Buchung im alten
+ * Jahr (nachgetragene Zeiten, Krankmeldung) machte sie falsch; der Monatsverlauf zählte sie
+ * zusätzlich zur kumulativen Summe und wies den Vorjahressaldo ab Januar doppelt aus
+ * (Befund vom 07.12.2026). Die Spalte bleibt als Protokollwert erhalten, wird aber nicht mehr
+ * in Summen verwendet.
+ */
+export function getOvertimeBalanceBeforeMonth(userId: number, month: string): number {
+  const result = db.prepare(`
+    SELECT COALESCE(SUM(actualHours - targetHours), 0) as balance
+    FROM overtime_balance
+    WHERE userId = ?
+      AND month < ?
+  `).get(userId, month) as { balance: number };
+
+  return Math.round(result.balance * 100) / 100;
+}
+
+/**
  * Get overtime transaction history for a user
  *
  * @param userId User ID

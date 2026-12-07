@@ -5,6 +5,7 @@ import {
   performYearEndRollover,
   previewYearEndRollover,
   getYearEndRolloverHistory,
+  isManualYearEndRolloverAllowed,
 } from '../services/yearEndRolloverService.js';
 import type { ApiResponse } from '../types/index.js';
 import logger from '../utils/logger.js';
@@ -91,6 +92,20 @@ router.post(
         return res.status(401).json({
           success: false,
           error: 'User not authenticated',
+        });
+      }
+
+      // Schutz vor vorzeitigem Auslösen (07.12.2026): nur im Januar, nur für das laufende
+      // Jahr. Die Desktop-App schlägt im Dezember das laufende Jahr vor — ein Klick hätte den
+      // Jahreswechsel 2025→2026 auf Bestandsdaten nachgespielt; mit 2027 gewählt hätte er
+      // einen Übertrag aus einem unfertigen Jahr festgeschrieben. Greift serverseitig,
+      // unabhängig von der installierten App-Version.
+      const permission = isManualYearEndRolloverAllowed(year);
+      if (!permission.allowed) {
+        logger.warn({ year, executedBy, reason: permission.reason }, 'Manueller Jahreswechsel abgelehnt');
+        return res.status(400).json({
+          success: false,
+          error: permission.reason,
         });
       }
 

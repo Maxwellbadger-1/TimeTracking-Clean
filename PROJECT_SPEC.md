@@ -393,8 +393,17 @@ GET /api/reports/overtime/user/:userId?year=2026&month=12  → reportService ❌
 
 **German Law Compliance:**
 - Minimum vacation days: 20 days/year (based on 5-day work week)
-- Carryover: Max 5 days from previous year (until March 31)
-- Carryover expires: Unused carryover lost after March 31
+- **Übertrag (Anwenderentscheidung, bindend — Stand 07.12.2026):** Der gesamte Resturlaub
+  geht ins Folgejahr, **unbegrenzt und ohne Verfall**. Das ist günstiger als § 7 Abs. 3
+  BUrlG und damit zulässig; die Regel sollte arbeitsvertraglich festgehalten sein. Die frühere
+  Angabe „max. 5 Tage bis 31.03." galt nie im Code (`calculateCarryover()`,
+  `server/src/services/vacationTransactionService.ts`).
+- **Übertrag wird nachgeführt (ab Zieljahr 2027):** Ändert sich der Rest des Vorjahres noch
+  (Genehmigung, Storno, Krankmeldung nach dem Jahreswechsel), passt sich der Übertrag des
+  Folgejahres automatisch an — als eigene, begründete Buchung im Urlaubs-Journal. Überträge
+  in die Jahre bis 2026 bleiben unverändert (Bestandsschutz).
+- **Jahreswechsel:** automatisch, täglich 00:05 Uhr geprüft und im Januar ausgeführt bzw.
+  nachgeholt; zusätzlich bei jedem Serverstart. Manuell nur im Januar für das laufende Jahr.
 
 **Data Structure (per user per year):**
 ```typescript
@@ -419,7 +428,7 @@ Example:
 ```
 
 **Validation:**
-- Carryover ≤ min(Previous Year Remaining, 5 days)
+- Carryover ≤ Previous Year Remaining (nie negativ, nicht gedeckelt)
 - Total Days ≥ 20 (German minimum)
 - Used Days cannot be negative
 

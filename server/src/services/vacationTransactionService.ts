@@ -32,6 +32,38 @@
 
 import { db } from '../database/connection.js';
 import logger from '../utils/logger.js';
+import { getCurrentYear, getTodayString } from '../utils/timezone.js';
+
+/**
+ * Erstes Zieljahr, dessen Übertrag automatisch nachgeführt wird (Jahreswechsel 2026/2027).
+ *
+ * DATENSCHUTZ-RIEGEL: Konten bis einschließlich 2026 werden von der Nachführung NIE
+ * angefasst. Dort stehen Überträge, die bewusst so gebucht wurden — u. a. der rückwirkend
+ * erzeugte Übertrag aus der Phase-7-Nachbuchung, der niedriger ist als der heutige
+ * Vorjahresrest (siehe Test 8 in vacationEntitlementBooking.test.ts). Ohne diesen Riegel
+ * würde eine spätere Buchung im Jahr 2025 den Übertrag 2026 still umschreiben.
+ */
+export const DYNAMIC_CARRYOVER_FROM_YEAR = 2027;
+
+/**
+ * Berechnet den Übertrag ins Folgejahr aus dem Vorjahresrest.
+ *
+ * EINZIGE Berechnungsquelle der Übertragsregel. Liegt hier (und wird aus
+ * vacationBalanceService re-exportiert), damit die Nachführung in diesem Modul sie nutzen
+ * kann, ohne einen Importzyklus vacationBalanceService ↔ vacationTransactionService.
+ *
+ * Anwenderentscheidung (bindend): Übertrag ist unbegrenzt, kein Verfall. Resturlaub geht
+ * vollständig ins Folgejahr.
+ *
+ * @returns Der zu übertragende Betrag — nie negativ, nie gekappt
+ */
+export function calculateCarryover(
+  previousBalance: { remaining: number } | null
+): number {
+  return previousBalance && previousBalance.remaining > 0
+    ? previousBalance.remaining
+    : 0;
+}
 
 export type VacationTransactionType =
   | 'entitlement'
@@ -433,5 +465,108 @@ export function recordVacationTransaction(input: RecordVacationTransactionInput)
   // Vorgang: Entweder wird gebucht UND synchronisiert, oder keines von beidem.
   syncTakenFromJournal(userId, year);
 
+  // Ändert sich der Rest dieses Jahres, zieht der Übertrag ins Folgejahr nach — sofern das
+  // Folgejahreskonto schon existiert. Rekursiv: die Anpassungsbuchung im Folgejahr läuft
+  // wieder durch diese Funktion und führt ihrerseits das übernächste Jahr nach.
+  syncCarryoverIntoFollowingYear(userId, year);
+
   return result.lastInsertRowid as number;
+}
+
+/**
+ * Führt den Übertrag im Folgejahr (`sourceYear + 1`) auf den aktuellen Rest von
+ * `sourceYear` nach.
+ *
+ * WARUM: Bis Dezember 2026 wurde der Übertrag einmal festgeschrieben — beim Jahreswechsel
+ * um 00:05 oder sogar schon im Dezember, sobald jemand Urlaub fürs neue Jahr beantragte
+ * (Auto-Anlage des Folgejahreskontos). Wurde danach im alten Jahr noch ein Urlaub
+ * genehmigt, storniert oder durch Krankmeldung zurückgebucht, blieb der Übertrag falsch:
+ * Mitarbeiter bekamen Tage geschenkt oder verloren sie, ohne dass es auffiel.
+ *
+ * Jetzt gilt die Invariante „Übertrag(Y+1) = calculateCarryover(Rest(Y))" laufend. Jede
+ * Abweichung wird als nachvollziehbare `carryover`-Buchung mit Begründung ins Journal
+ * geschrieben — kein stilles Umschreiben.
+ *
+ * GRENZEN (bewusst):
+ * - Zieljahr < DYNAMIC_CARRYOVER_FROM_YEAR → nie (Bestandsdaten bis 2026 bleiben unberührt).
+ * - Zieljahr < laufendes Jahr → nie (abgeschlossene Jahre werden nicht mehr bewegt).
+ * - Kein Folgejahreskonto → nichts zu tun (es entsteht später mit dem richtigen Wert).
+ * - Kein Konto für `sourceYear` → nichts zu tun (keine Grundlage, nichts wird auf 0 gesetzt).
+ *
+ * SYNCHRON — läuft in der Transaktion des auslösenden Vorgangs.
+ *
+ * @returns true, wenn eine Anpassung gebucht wurde
+ */
+export function syncCarryoverIntoFollowingYear(
+  userId: number,
+  sourceYear: number,
+  createdBy: number | null = null
+): boolean {
+  const targetYear = sourceYear + 1;
+
+  if (targetYear < DYNAMIC_CARRYOVER_FROM_YEAR || targetYear < getCurrentYear()) {
+    return false;
+  }
+
+  const target = db.prepare(`
+    SELECT carryover FROM vacation_balance WHERE userId = ? AND year = ?
+  `).get(userId, targetYear) as { carryover: number } | undefined;
+
+  if (!target) {
+    return false;
+  }
+
+  const source = db.prepare(`
+    SELECT remaining FROM vacation_balance WHERE userId = ? AND year = ?
+  `).get(userId, sourceYear) as { remaining: number } | undefined;
+
+  if (!source) {
+    return false;
+  }
+
+  const sollUebertrag = round2(calculateCarryover({ remaining: Number(source.remaining) || 0 }));
+  const istUebertrag = round2(Number(target.carryover) || 0);
+  const diff = round2(sollUebertrag - istUebertrag);
+
+  if (diff === 0) {
+    return false;
+  }
+
+  // Buchungsdatum: heute, aber nie vor dem 01.01. des Zieljahres — sonst stünde die
+  // Anpassung im Kontoauszug vor dem Jahresanspruch.
+  const today = getTodayString();
+  const yearStart = `${targetYear}-01-01`;
+  const bookingDate = today > yearStart ? today : yearStart;
+
+  const apply = db.transaction(() => {
+    // Erst die Spalte, dann die Buchung: syncTakenFromJournal rechnet
+    // taken = entitlement + carryover − Journal-Saldo. Beide ändern sich um `diff`,
+    // `taken` bleibt dadurch korrekt unverändert.
+    db.prepare(`
+      UPDATE vacation_balance SET carryover = ? WHERE userId = ? AND year = ?
+    `).run(sollUebertrag, userId, targetYear);
+
+    recordVacationTransaction({
+      userId,
+      year: targetYear,
+      date: bookingDate,
+      type: 'carryover',
+      days: diff,
+      description: istUebertrag === 0
+        ? `Übertrag aus ${sourceYear}`
+        : `Übertrag aus ${sourceYear} angepasst: ${istUebertrag} → ${sollUebertrag} Tage ` +
+          `(Resturlaub ${sourceYear} hat sich geändert)`,
+      referenceType: 'system',
+      createdBy,
+    });
+  });
+
+  apply();
+
+  logger.info(
+    { userId, sourceYear, targetYear, istUebertrag, sollUebertrag, diff },
+    '🔁 Urlaubsübertrag ins Folgejahr nachgeführt'
+  );
+
+  return true;
 }

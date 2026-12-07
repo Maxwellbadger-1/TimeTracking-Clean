@@ -16,6 +16,7 @@ import { formatDate, getCurrentDate } from '../utils/timezone.js';
 import { ensureYearCoverage } from './holidayService.js';
 import { ensureOvertimeBalanceEntries } from './overtimeService.js';
 import { unifiedOvertimeService } from './unifiedOvertimeService.js';
+import { getOvertimeBalanceBeforeMonth } from './overtimeTransactionService.js';
 
 export interface OvertimeReportSummary {
   userId: number;
@@ -180,14 +181,10 @@ export async function getUserOvertimeReport(
       const totalActual = monthlyEntries.reduce((sum, m) => sum + m.actualHours, 0);
       const totalOvertime = monthlyEntries.reduce((sum, m) => sum + m.overtime, 0);
 
-      // Get year-end carryover from January
-      const januaryBalance = db.prepare(`
-        SELECT carryoverFromPreviousYear
-        FROM overtime_balance
-        WHERE userId = ? AND month = ?
-      `).get(userId, `${year}-01`) as { carryoverFromPreviousYear: number } | undefined;
-
-      const yearEndCarryover = januaryBalance?.carryoverFromPreviousYear || 0;
+      // Übertrag zum Jahresanfang LIVE: Saldo aller Monate vor Januar dieses Jahres —
+      // nicht die beim Jahreswechsel einmal gespeicherte Spalte (veraltet bei späteren
+      // Buchungen im Vorjahr, siehe getOvertimeBalanceBeforeMonth).
+      const yearEndCarryover = getOvertimeBalanceBeforeMonth(userId, `${year}-01`);
 
       summary = {
         targetHours: totalTarget,
@@ -441,14 +438,21 @@ function getOvertimeHistoryFromBalance(
     // earned = actualHours - targetHours (overtime for this month)
     const earned = balance ? balance.overtime : 0;
 
-    // Check if this month has a year-end carryover (from overtime rollover)
-    const yearEndCarryover = balance?.carryoverFromPreviousYear || 0;
+    // DOPPELZÄHLUNG BEHOBEN (07.12.2026): `runningBalance` ist bereits kumulativ — er startet
+    // mit der Summe ALLER Vormonate (prevBalance oben) und läuft über den Jahreswechsel
+    // weiter. Früher wurde im Januar zusätzlich `carryoverFromPreviousYear` addiert; der
+    // Vorjahressaldo stand dadurch ab Januar doppelt im „Aktuellen Saldo".
+    //
+    // Der Übertrag bleibt als INFO-Wert für die Januar-Zeile erhalten (Spalte „Übertrag",
+    // Jahreswechsel-Markierung): der kumulierte Stand unmittelbar vor diesem Januar. Er geht
+    // nicht in `balanceChange` oder `balance` ein — Saldo(Januar) = Übertrag + verdient.
+    const yearEndCarryover = month.endsWith('-01')
+      ? Math.round(runningBalance * 100) / 100
+      : 0;
 
-    runningBalance += earned + yearEndCarryover;
-    const balanceChange = earned + yearEndCarryover;
+    runningBalance += earned;
+    const balanceChange = earned;
 
-    // For balance-based system, we don't have detailed transaction breakdown
-    // carryover shows the year-end rollover (if any)
     history.push({
       month,
       earned,
@@ -492,16 +496,10 @@ export function getOvertimeYearBreakdown(userId: number): OvertimeYearBreakdown 
   const currentYear = new Date().getFullYear();
   const currentMonth = `${currentYear}-${String(new Date().getMonth() + 1).padStart(2, '0')}`;
 
-  // Calculate REAL carryover from previous year's overtime_balance (Single Source of Truth!)
-  // Don't use stored carryoverFromPreviousYear - calculate it fresh from actual data
-  const previousYear = currentYear - 1;
-  const previousYearBalances = db.prepare(`
-    SELECT SUM(actualHours - targetHours) as totalOvertime
-    FROM overtime_balance
-    WHERE userId = ? AND month LIKE ?
-  `).get(userId, `${previousYear}-%`) as { totalOvertime: number | null } | undefined;
-
-  const carryoverFromPreviousYear = previousYearBalances?.totalOvertime || 0;
+  // Übertrag = Saldo aller Monate VOR dem 01.01. des laufenden Jahres (alle Vorjahre
+  // kumuliert, live). Früher nur die Summe des direkten Vorjahres — ein Saldo aus dem
+  // vorvorigen Jahr fiel dabei heraus, und totalBalance wich vom Gesamtsaldo ab.
+  const carryoverFromPreviousYear = getOvertimeBalanceBeforeMonth(userId, `${currentYear}-01`);
 
   // Get all monthly balances for current year (up to current month)
   const yearBalances = db.prepare(`

@@ -13,6 +13,7 @@ import {
   // war die geloeschte tote Funktion _updateOvertimeTransactionsForDate().
   recordOvertimeEarned,
   getOvertimeBalance,
+  getOvertimeBalanceBeforeMonth,
   recordVacationCredit,
   recordSickCredit,
   // recordOvertimeCompCredit bewusst NICHT importiert (REQ-19, CR-01, Plan 09-05 Task 2):
@@ -807,42 +808,14 @@ export async function hasEnoughOvertime(userId: number, requestedHours: number):
  * @returns Total overtime hours at year-end
  */
 export function getYearEndOvertimeBalance(userId: number, year: number): number {
-  logger.info({ userId, year }, '📊 getYearEndOvertimeBalance - OPTIMIZED VERSION (Direct DB Query)');
+  // Saldo am 31.12. des Jahres = Summe ALLER Monate bis einschließlich Dezember — dieselbe
+  // kumulative Rechnung wie der Gesamtsaldo (getOvertimeBalance). Früher: Monate des Jahres
+  // + gespeicherter Januar-Übertrag. Das ließ Vorjahre ohne gelaufenen Jahreswechsel weg
+  // (2025 → 2026 lief nie) und übernahm einen veralteten Übertrag ungeprüft.
+  const totalBalance = getOvertimeBalanceBeforeMonth(userId, `${year + 1}-01`);
 
-  // OPTIMIZATION: Read directly from overtime_balance table instead of recalculating!
-  // This function is called during Year-End Rollover AFTER ensureOvertimeBalanceEntries
-  // has already been called, so the data is already in the DB.
+  logger.info({ userId, year, totalBalance }, '📊 Überstundensaldo zum Jahresende (kumulativ)');
 
-  // Get all monthly balances for the year
-  const monthlyBalances = db.prepare(`
-    SELECT overtime, carryoverFromPreviousYear
-    FROM overtime_balance
-    WHERE userId = ? AND month LIKE ?
-    ORDER BY month ASC
-  `).all(userId, `${year}-%`) as Array<{ overtime: number; carryoverFromPreviousYear: number }>;
-
-  if (monthlyBalances.length === 0) {
-    logger.error({ userId, year }, '❌ No overtime_balance entries found - cannot calculate year-end balance');
-    // CRITICAL: This should never happen in normal flow!
-    // ensureOvertimeBalanceEntries() must be called BEFORE getYearEndOvertimeBalance()
-    // Returning 0 as safe fallback (year-end rollover will continue but log error)
-    return 0;
-  }
-
-  // Sum all monthly overtime (each month's overtime = actualHours - targetHours for that month)
-  const totalMonthlyOvertime = monthlyBalances.reduce((sum, m) => sum + m.overtime, 0);
-
-  // Get carryover from January (all months have the same carryoverFromPreviousYear value)
-  const carryover = monthlyBalances[0]?.carryoverFromPreviousYear || 0;
-
-  const totalBalance = totalMonthlyOvertime + carryover;
-
-  logger.info(
-    { userId, year, monthsFound: monthlyBalances.length, totalMonthlyOvertime, carryover, totalBalance },
-    `✅ Year-end balance calculated from ${monthlyBalances.length} months`
-  );
-
-  // Return cumulative balance: sum of all monthly overtime + carryover from previous year
   return totalBalance;
 }
 

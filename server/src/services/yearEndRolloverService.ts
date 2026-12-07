@@ -1,17 +1,21 @@
 /**
  * Year-End Rollover Service
  *
- * PROFESSIONAL STANDARD (Personio, DATEV, SAP):
- * - Automatic transfer of vacation days and overtime hours to new year
- * - Runs automatically at midnight on January 1st (cron job)
- * - Can be triggered manually by admin
- * - Complete audit trail for compliance
- * - Transaction-safe (all-or-nothing)
+ * ABLAUF (Stand 07.12.2026):
+ * - Automatisch: täglich 00:05 Uhr (Europe/Berlin) und bei jedem Serverstart prüft
+ *   ensureYearEndRolloverForCurrentYear(), ob der Jahreswechsel des laufenden Jahres schon
+ *   erfolgreich protokolliert ist — im Januar wird er sonst ausgeführt bzw. nachgeholt.
+ * - Manuell: nur im Januar für das laufende Jahr (isManualYearEndRolloverAllowed).
+ * - Eine Transaktion für Urlaub und Überstunden (alles oder nichts), Protokoll auch bei Fehlern.
+ * - Idempotent: ein zweiter Lauf bucht nichts doppelt.
  *
- * VACATION POLICY:
- * - ALL remaining vacation days are transferred (unlimited carryover!)
- * - NO expiry date - vacation days remain valid indefinitely
- * - Overtime hours are transferred without limit
+ * URLAUB: Resturlaub geht unbegrenzt ins Folgejahr, kein Verfall (Anwenderentscheidung).
+ * Ab dem Zieljahr 2027 wird der Übertrag laufend nachgeführt, wenn sich das Vorjahr noch
+ * ändert (syncCarryoverIntoFollowingYear) — er ist kein einmaliger Schnappschuss mehr.
+ *
+ * ÜBERSTUNDEN: Der Saldo ist ohnehin kumulativ über alle Jahre (getOvertimeBalance). Der
+ * Lauf schreibt den Stand am 31.12. nur noch als Protokollwert in
+ * overtime_balance.carryoverFromPreviousYear; keine Anzeige summiert diese Spalte mehr.
  */
 
 import logger from '../utils/logger.js';
@@ -20,6 +24,7 @@ import { bulkInitializeOvertimeBalancesForNewYear, getYearEndOvertimeBalance } f
 import { logAudit } from './auditService.js';
 import { db } from '../database/connection.js';
 import { getUserById } from './userService.js';
+import { getCurrentDate } from '../utils/timezone.js';
 
 interface YearEndRolloverResult {
   success: boolean;
@@ -70,62 +75,37 @@ export function performYearEndRollover(
       throw new Error(`Invalid year: ${year} (must be 2000-2100)`);
     }
 
-    // Step 1: Transfer vacation days
-    logger.info({ year }, '📋 STEP 1: Transferring vacation days...');
-    try {
-      // executedBy fehlt beim automatischen Cron-Jahreswechsel — dann ist der Auslöser
-      // bewusst null (System-Automatismus), keine Admin-Buchung.
-      result.vacationUsersProcessed = bulkInitializeVacationBalances(year, executedBy ?? null);
-      logger.info(
-        { count: result.vacationUsersProcessed },
-        `✅ Vacation days transferred for ${result.vacationUsersProcessed} users`
-      );
-    } catch (error: unknown) {
-      const errorMsg = `Vacation rollover failed: ${error instanceof Error ? error.message : String(error)}`;
-      result.errors.push(errorMsg);
-      logger.error({ error }, errorMsg);
-      throw error; // Abort rollover
-    }
+    // Schritt 1 + 2 in EINER Transaktion: entweder Urlaub UND Überstunden werden
+    // übertragen, oder gar nichts. Bis 07.12.2026 behauptete der Kopfkommentar das bereits,
+    // die beiden Schritte liefen aber in getrennten Transaktionen — scheiterte Schritt 2,
+    // blieb Schritt 1 gebucht. better-sqlite3 schachtelt die inneren db.transaction()-Aufrufe
+    // der beiden Bulk-Funktionen als Savepoints; ein Wurf rollt alles zurück.
+    const runBothSteps = db.transaction(() => {
+      logger.info({ year }, '📋 STEP 1: Transferring vacation days...');
+      try {
+        // executedBy fehlt beim automatischen Cron-Jahreswechsel — dann ist der Auslöser
+        // bewusst null (System-Automatismus), keine Admin-Buchung.
+        result.vacationUsersProcessed = bulkInitializeVacationBalances(year, executedBy ?? null);
+      } catch (error: unknown) {
+        result.errors.push(`Vacation rollover failed: ${error instanceof Error ? error.message : String(error)}`);
+        throw error;
+      }
 
-    // Step 2: Transfer overtime hours
-    logger.info({ year }, '⏰ STEP 2: Transferring overtime hours...');
-    try {
-      result.overtimeUsersProcessed =
-        bulkInitializeOvertimeBalancesForNewYear(year);
-      logger.info(
-        { count: result.overtimeUsersProcessed },
-        `✅ Overtime hours transferred for ${result.overtimeUsersProcessed} users`
-      );
-    } catch (error: unknown) {
-      const errorMsg = `Overtime rollover failed: ${error instanceof Error ? error.message : String(error)}`;
-      result.errors.push(errorMsg);
-      logger.error({ error }, errorMsg);
-      throw error; // Abort rollover
-    }
+      logger.info({ year }, '⏰ STEP 2: Transferring overtime hours...');
+      try {
+        result.overtimeUsersProcessed = bulkInitializeOvertimeBalancesForNewYear(year);
+      } catch (error: unknown) {
+        result.errors.push(`Overtime rollover failed: ${error instanceof Error ? error.message : String(error)}`);
+        throw error;
+      }
+    });
 
-    // Step 3: Create audit log entry
-    logger.info('📝 STEP 3: Creating audit log...');
-    try {
-      logAudit(
-        executedBy || null,
-        'create',
-        'year_end_rollover',
-        year,
-        {
-          year,
-          vacationUsersProcessed: result.vacationUsersProcessed,
-          overtimeUsersProcessed: result.overtimeUsersProcessed,
-          executedAt: result.executedAt,
-          executedBy: executedBy || 'cron',
-        }
-      );
-      logger.info('✅ Audit log created');
-    } catch (error: unknown) {
-      // Audit log failure should not abort rollover
-      const errorMsg = `Audit log failed: ${error instanceof Error ? error.message : String(error)}`;
-      result.errors.push(errorMsg);
-      logger.warn({ error }, errorMsg);
-    }
+    runBothSteps();
+
+    logger.info(
+      { vacationUsers: result.vacationUsersProcessed, overtimeUsers: result.overtimeUsersProcessed },
+      '✅ Urlaub und Überstunden übertragen (gemeinsame Transaktion)'
+    );
 
     // Success!
     result.success = true;
@@ -144,7 +124,132 @@ export function performYearEndRollover(
     logger.error({ error, year }, '❌ YEAR-END ROLLOVER FAILED');
   }
 
+  // Protokoll für JEDEN Lauf — auch den gescheiterten. Bis 07.12.2026 wurde nur der
+  // Erfolgsfall protokolliert, und der Verlauf leitete „erfolgreich" aus einem Feld ab, das
+  // nie geschrieben wurde: ein Fehlschlag war in der App unsichtbar. `success` steht jetzt
+  // ausdrücklich im Eintrag; hasSuccessfulYearEndRollover() und der Verlauf lesen es.
+  try {
+    logAudit(
+      executedBy || null,
+      'create',
+      'year_end_rollover',
+      year,
+      {
+        year,
+        success: result.success,
+        errors: result.errors,
+        vacationUsersProcessed: result.vacationUsersProcessed,
+        overtimeUsersProcessed: result.overtimeUsersProcessed,
+        executedAt: result.executedAt,
+        executedBy: executedBy || 'cron',
+      }
+    );
+  } catch (error: unknown) {
+    logger.warn({ error }, 'Audit-Eintrag für den Jahreswechsel fehlgeschlagen');
+  }
+
   return result;
+}
+
+/** Ein protokollierter Lauf gilt als erfolgreich, wenn `success === true` gespeichert ist.
+ *  Einträge von vor dem 07.12.2026 kennen das Feld nicht — sie entstanden nur im
+ *  Erfolgsfall und zählen deshalb als erfolgreich. */
+function isSuccessfulAuditEntry(changes: string | null): boolean {
+  try {
+    const meta = JSON.parse(changes || '{}') as { success?: unknown; errors?: unknown };
+    if (typeof meta.success === 'boolean') {
+      return meta.success;
+    }
+    return !Array.isArray(meta.errors) || meta.errors.length === 0;
+  } catch {
+    return false;
+  }
+}
+
+/**
+ * Wurde der Jahreswechsel für `year` bereits erfolgreich ausgeführt?
+ */
+export function hasSuccessfulYearEndRollover(year: number): boolean {
+  const rows = db.prepare(`
+    SELECT changes FROM audit_log
+    WHERE entity = 'year_end_rollover' AND entityId = ?
+  `).all(year) as Array<{ changes: string | null }>;
+
+  return rows.some((row) => isSuccessfulAuditEntry(row.changes));
+}
+
+/**
+ * Darf der Jahreswechsel für `year` JETZT manuell ausgelöst werden?
+ *
+ * Nur für das laufende Jahr und nur im Januar (Berliner Zeit). Der Lauf ist eine Nachhol-
+ * und Notfallfunktion für den Jahresanfang — im Dezember ausgelöst würde er einen Übertrag
+ * aus einem noch nicht abgeschlossenen Jahr festschreiben (für 2027) bzw. den Jahreswechsel
+ * 2025→2026 auf Bestandsdaten nachspielen (für 2026). Beides ist ausgeschlossen.
+ */
+export function isManualYearEndRolloverAllowed(year: number): { allowed: boolean; reason?: string } {
+  const now = getCurrentDate();
+  const currentYear = now.getFullYear();
+
+  if (year !== currentYear) {
+    return {
+      allowed: false,
+      reason: `Der Jahreswechsel kann nur für das laufende Jahr (${currentYear}) ausgeführt werden.`,
+    };
+  }
+
+  if (now.getMonth() !== 0) {
+    return {
+      allowed: false,
+      reason:
+        `Der Jahreswechsel ${year} kann nur im Januar ${year} ausgeführt werden. ` +
+        `Er läuft automatisch am 1. Januar um 00:05 Uhr und wird bei einem Serverneustart nachgeholt.`,
+    };
+  }
+
+  return { allowed: true };
+}
+
+/**
+ * Stellt sicher, dass der Jahreswechsel des laufenden Jahres gelaufen ist — nachholend.
+ *
+ * Aufgerufen um 00:05 Uhr täglich (cronService) und bei jedem Serverstart (server.ts).
+ * Damit ist der Jahreswechsel garantiert, auch wenn der Server in der Silvesternacht
+ * nicht lief, neu gestartet wurde oder der erste Versuch scheiterte: Der nächste Start bzw.
+ * die nächste Nacht holt ihn nach.
+ *
+ * Wirkt nur im Januar (Berliner Zeit) und nur, solange für das laufende Jahr noch kein
+ * erfolgreicher Lauf protokolliert ist. Außerhalb des Januars passiert nichts — insbesondere
+ * spielt ein Deployment im Dezember 2026 nicht nachträglich den Jahreswechsel 2025→2026 nach.
+ */
+export function ensureYearEndRolloverForCurrentYear(
+  anlass: 'zeitplan' | 'serverstart'
+): 'not-due' | 'already-done' | 'executed' | 'failed' {
+  const now = getCurrentDate();
+
+  if (now.getMonth() !== 0) {
+    return 'not-due';
+  }
+
+  const year = now.getFullYear();
+
+  if (hasSuccessfulYearEndRollover(year)) {
+    logger.debug({ year, anlass }, 'Jahreswechsel bereits erfolgreich protokolliert');
+    return 'already-done';
+  }
+
+  logger.info({ year, anlass }, '🎊 Jahreswechsel fällig — wird ausgeführt');
+  const result = performYearEndRollover(year);
+
+  if (result.success) {
+    logger.info(
+      { year, anlass, vacationUsers: result.vacationUsersProcessed, overtimeUsers: result.overtimeUsersProcessed },
+      '✅ YEAR-END ROLLOVER COMPLETED SUCCESSFULLY'
+    );
+    return 'executed';
+  }
+
+  logger.error({ year, anlass, errors: result.errors }, '❌ Jahreswechsel fehlgeschlagen — nächster Versuch beim nächsten Lauf/Start');
+  return 'failed';
 }
 
 /**
@@ -267,7 +372,12 @@ export function getYearEndRolloverHistory(): Array<{
     }>;
 
   return history.map((entry) => {
-    const metadata = JSON.parse(entry.changes || '{}');
+    let metadata: { vacationUsersProcessed?: number; overtimeUsersProcessed?: number } = {};
+    try {
+      metadata = JSON.parse(entry.changes || '{}');
+    } catch {
+      metadata = {};
+    }
 
     // Get executor name
     let executedBy = 'cron';
@@ -282,7 +392,7 @@ export function getYearEndRolloverHistory(): Array<{
       executedBy,
       vacationUsersProcessed: metadata.vacationUsersProcessed || 0,
       overtimeUsersProcessed: metadata.overtimeUsersProcessed || 0,
-      success: !metadata.errors || metadata.errors.length === 0,
+      success: isSuccessfulAuditEntry(entry.changes),
     };
   });
 }

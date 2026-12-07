@@ -11,6 +11,7 @@ import {
   getVacationTransactions,
   getVacationBalanceFromTransactions,
   recordVacationTransaction,
+  syncCarryoverIntoFollowingYear,
 } from './vacationTransactionService.js';
 import { createAbsenceRequest, approveAbsenceRequest } from './absenceService.js';
 
@@ -317,12 +318,13 @@ describe('vacationBalanceService / yearEndRolloverService — Anspruch & Übertr
     }
   });
 
-  // Interaktions-Regressionstest, vom Plan-Checker verlangt (siehe 06-05-PLAN.md, <context>):
-  // sichert die Grenze der Idempotenz-Prüfung aus Task 1 ab. Sie verhindert Doppelbuchung,
-  // korrigiert aber niemals stillschweigend einen bereits gebuchten, historisch abweichenden
-  // Wert (exakt das Muster des echten Phase-7-Backfill-Datensatzes: eine bestehende
-  // carryover-Buchung mit einem niedrigeren Wert als calculateCarryover() heute berechnen würde).
-  it('8. Konto mit bereits vorhandener carryover-Buchung: Existenzprüfung bucht nicht erneut und überschreibt den Wert nicht', () => {
+  // VERTRAGSÄNDERUNG 07.12.2026 (Jahreswechsel-Härtung): Ab dem Zieljahr 2027
+  // (DYNAMIC_CARRYOVER_FROM_YEAR) wird der Übertrag auf den aktuellen Vorjahresrest
+  // NACHGEFÜHRT — nicht mehr stillschweigend, sondern als eigene, begründete carryover-
+  // Buchung. Der ursprüngliche Schutzzweck dieses Tests (der echte Phase-7-Backfill-Datensatz,
+  // Übertrag 2026 = 5 Tage, darf nicht umgeschrieben werden) liegt jetzt in Test 8b: Zieljahre
+  // bis 2026 bleiben unangetastet.
+  it('8. Konto mit bereits vorhandener carryover-Buchung (Zieljahr ≥ 2027): Jahreswechsel führt den Übertrag nachvollziehbar nach', () => {
     const PREV_YEAR_2 = 2036;
     const NEW_YEAR_2 = 2037; // exklusiv für diesen Test, unabhängig von Test 7
     const hireDate = '2020-01-01';
@@ -354,20 +356,73 @@ describe('vacationBalanceService / yearEndRolloverService — Anspruch & Übertr
         createdBy: adminId,
       });
 
+      const takenBefore = getVacationBalance(userId, NEW_YEAR_2)?.taken;
+
       bulkInitializeVacationBalances(NEW_YEAR_2, adminId);
 
-      // Konto bleibt unverändert bei 5 — die Existenzprüfung schreibt den neu berechneten
-      // Wert (20) nicht stillschweigend über den bereits gebuchten (5).
+      // Übertrag auf den Vorjahresrest (20) nachgeführt — über eine zweite, begründete
+      // Buchung (+15), nicht durch Umschreiben der ersten.
       const balance = getVacationBalance(userId, NEW_YEAR_2);
-      expect(balance?.carryover).toBe(5);
+      expect(balance?.carryover).toBe(20);
+      expect(balance?.taken).toBe(takenBefore); // taken bleibt durch die Nachführung unberührt
 
       const txs = getVacationTransactions(userId, { year: NEW_YEAR_2 });
       const carryoverTxs = txs.filter((t) => t.type === 'carryover');
-      expect(carryoverTxs).toHaveLength(1); // keine zweite, abweichende Buchung
-      expect(carryoverTxs[0].days).toBe(5);
+      expect(carryoverTxs).toHaveLength(2);
+      expect(carryoverTxs[0].days).toBe(5); // Ursprungsbuchung unverändert
+      expect(carryoverTxs[1].days).toBe(15);
+      expect(carryoverTxs[1].description).toContain('angepasst');
+
+      // Idempotent: zweiter Lauf bucht nichts mehr.
+      bulkInitializeVacationBalances(NEW_YEAR_2, adminId);
+      const txsAgain = getVacationTransactions(userId, { year: NEW_YEAR_2 });
+      expect(txsAgain.filter((t) => t.type === 'carryover')).toHaveLength(2);
     } finally {
       db.prepare('DELETE FROM vacation_transactions WHERE year IN (?, ?)').run(PREV_YEAR_2, NEW_YEAR_2);
       db.prepare('DELETE FROM vacation_balance WHERE year IN (?, ?)').run(PREV_YEAR_2, NEW_YEAR_2);
+    }
+  });
+
+  // Ursprünglicher Schutzzweck von Test 8, jetzt über den Riegel DYNAMIC_CARRYOVER_FROM_YEAR:
+  // Ein Übertrag ins Jahr 2026 oder früher wird NIE nachgeführt — auch dann nicht, wenn sich
+  // das Vorjahr ändert. Läuft bewusst ohne bulkInitializeVacationBalances (das verarbeitet
+  // alle Nutzer der Datenbank für 2026) und räumt ausschließlich nach userId auf, weil 2025/2026
+  // echte Bestandsjahre der Entwicklungsdatenbank sind.
+  it('8b. Bestandsschutz: Übertrag in ein Zieljahr ≤ 2026 bleibt unverändert, auch wenn das Vorjahr sich ändert', () => {
+    const hireDate = '2020-01-01';
+    const userId = createTestUser({ vacationDaysPerYear: 25, hireDate });
+
+    try {
+      db.prepare(`
+        INSERT INTO vacation_balance (userId, year, entitlement, carryover, taken)
+        VALUES (?, ?, ?, ?, ?)
+      `).run(userId, 2025, 25, 0, 5); // Rest 20
+      db.prepare(`
+        INSERT INTO vacation_balance (userId, year, entitlement, carryover, taken)
+        VALUES (?, ?, ?, ?, ?)
+      `).run(userId, 2026, 25, 5, 0); // historisch gebuchter Übertrag 5
+
+      // Direkter Aufruf: Riegel greift.
+      expect(syncCarryoverIntoFollowingYear(userId, 2025)).toBe(false);
+
+      // Indirekt über eine neue Buchung in 2025: der Haken in recordVacationTransaction
+      // darf 2026 ebenfalls nicht anfassen.
+      recordVacationTransaction({
+        userId,
+        year: 2025,
+        date: '2025-12-01',
+        type: 'correction',
+        days: 2,
+        description: 'Testkorrektur Bestandsschutz',
+        referenceType: 'manual',
+        createdBy: adminId,
+      });
+
+      expect(getVacationBalance(userId, 2026)?.carryover).toBe(5);
+      expect(getVacationTransactions(userId, { year: 2026 })).toHaveLength(0);
+    } finally {
+      db.prepare('DELETE FROM vacation_transactions WHERE userId = ?').run(userId);
+      db.prepare('DELETE FROM vacation_balance WHERE userId = ?').run(userId);
     }
   });
 });

@@ -1070,14 +1070,11 @@ router.get(
         overtime: number;
       }>;
 
-      // Get carryover from January (if exists)
-      const januaryBalance = db.prepare(`
-        SELECT carryoverFromPreviousYear
-        FROM overtime_balance
-        WHERE userId = ? AND month = ?
-      `).get(userId, `${year}-01`) as { carryoverFromPreviousYear: number } | undefined;
-
-      const carryover = januaryBalance?.carryoverFromPreviousYear || 0;
+      // Übertrag zum Jahresanfang LIVE (Saldo aller Monate vor Januar) — nicht die beim
+      // Jahreswechsel einmal gespeicherte Spalte, die bei späteren Buchungen im Vorjahr
+      // veraltet. Gleiche Quelle wie der Gesamtsaldo.
+      const { getOvertimeBalanceBeforeMonth } = await import('../services/overtimeTransactionService.js');
+      const carryover = getOvertimeBalanceBeforeMonth(userId, `${year}-01`);
 
       // Calculate totals
       const totalTarget = monthlyEntries.reduce((sum, m) => sum + m.targetHours, 0);

@@ -1,5 +1,10 @@
 import { db } from '../database/connection.js';
-import { recordVacationTransaction } from './vacationTransactionService.js';
+import {
+  recordVacationTransaction,
+  calculateCarryover,
+  syncCarryoverIntoFollowingYear,
+  DYNAMIC_CARRYOVER_FROM_YEAR,
+} from './vacationTransactionService.js';
 import { formatDate, parseDate, getTodayString } from '../utils/timezone.js';
 import logger from '../utils/logger.js';
 
@@ -118,6 +123,10 @@ interface VacationBalanceUpdateInput {
 /**
  * Berechnet den Übertrag ins Folgejahr aus dem Vorjahresrest.
  *
+ * Die Implementierung liegt seit Dezember 2026 in vacationTransactionService.ts (die
+ * automatische Nachführung des Übertrags braucht sie dort, ohne Importzyklus). Hier wird
+ * sie unverändert re-exportiert; alle bisherigen Aufrufer bleiben gültig.
+ *
  * EINZIGE Berechnungsquelle der Übertragsregel — jede der fünf Stellen, die einen Übertrag
  * berechnet (upsertVacationBalance, updateVacationBalance, bulkInitializeVacationBalances hier
  * in dieser Datei, absenceService.initializeVacationBalance, yearEndRolloverService.previewYearEndRollover),
@@ -132,13 +141,7 @@ interface VacationBalanceUpdateInput {
  * @param previousBalance Der Kontostand des Vorjahres (oder null, wenn keiner existiert)
  * @returns Der zu übertragende Betrag — nie negativ, nie gekappt
  */
-export function calculateCarryover(
-  previousBalance: { remaining: number } | null
-): number {
-  return previousBalance && previousBalance.remaining > 0
-    ? previousBalance.remaining
-    : 0;
-}
+export { calculateCarryover };
 
 /**
  * Get all vacation balances (optionally filtered by userId or year)
@@ -738,10 +741,20 @@ export function bulkInitializeVacationBalances(
     const carryover = calculateCarryover(previousBalance);
 
     if (existing) {
-      // Konto existiert bereits (z. B. vorab über initializeVacationAccountsForNewUser
-      // angelegt) — kein zweiter Anspruch, aber ein fehlender Übertrag wird nachgetragen,
-      // sofern noch keine carryover-Buchung für (userId, year) existiert. Diese Prüfung
-      // verhindert Doppelbuchung; sie überschreibt nie einen bereits gebuchten Wert (siehe
+      // Ab dem Zieljahr DYNAMIC_CARRYOVER_FROM_YEAR (2027): Übertrag auf den aktuellen
+      // Vorjahresrest nachführen — bucht einen fehlenden Übertrag nach UND korrigiert einen
+      // zu früh festgeschriebenen (z. B. im Dezember durch einen Antrag fürs neue Jahr
+      // angelegten). Idempotent: stimmt der Wert, passiert nichts.
+      if (year >= DYNAMIC_CARRYOVER_FROM_YEAR) {
+        if (syncCarryoverIntoFollowingYear(user.id, previousYear, createdBy)) {
+          count++;
+        }
+        continue;
+      }
+
+      // Bis 2026 (Bestandsdaten): altes Verhalten unverändert — kein zweiter Anspruch, ein
+      // fehlender Übertrag wird nachgetragen, sofern noch keine carryover-Buchung für
+      // (userId, year) existiert. Ein bereits gebuchter Wert wird nie überschrieben (siehe
       // Docstring und Test 8 in vacationEntitlementBooking.test.ts).
       if (carryover > 0) {
         const existingCarryover = db.prepare(`

@@ -9,6 +9,48 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### 🐛 Fixed — Jahreswechsel-Härtung vor dem ersten echten Lauf 2026/2027 (07.12.2026)
+
+**Ausgangslage:** Der Jahreswechsel war in Produktion noch nie gelaufen (kein Audit-Eintrag,
+nirgends `carryoverFromPreviousYear ≠ 0`). Die Prüfung vom 07.12.2026 fand fünf Fehler, die
+ab dem 01.01.2027 gewirkt hätten. Kein Fix braucht eine Migration oder Schemaänderung.
+
+1. **Monatsverlauf zählte den Vorjahressaldo doppelt** (`reportService.ts`,
+   `getOvertimeHistoryFromBalance`). Der laufende Saldo ist kumulativ; im Januar wurde
+   zusätzlich der gespeicherte Übertrag addiert. Simulation auf der Produktionssicherung vom
+   07.12.: jeder Mitarbeiter hätte unter Berichte → „Aktueller Saldo" den doppelten Wert
+   gesehen (z. B. +529 statt +264,5 h). **Jetzt:** Übertrag nur noch als Info-Spalte, Saldo =
+   Gesamtsaldo. Jahresansicht (`/api/overtime/balance/:id/year/:year`, Berichte-Jahr),
+   Jahresaufschlüsselung und `getYearEndOvertimeBalance()` rechnen den Übertrag **live** über
+   `getOvertimeBalanceBeforeMonth()` — dieselbe Quelle wie der Gesamtsaldo. Die Spalte
+   `carryoverFromPreviousYear` bleibt als Protokollwert, wird aber nirgends mehr summiert.
+2. **Urlaubsübertrag wurde einmal festgeschrieben und nie nachgeführt** — weder bei späteren
+   Genehmigungen/Stornos im alten Jahr noch, wenn ein Antrag fürs neue Jahr das Konto schon
+   im Dezember anlegte. **Jetzt:** `syncCarryoverIntoFollowingYear()` hält
+   Übertrag(Y+1) = Rest(Y) laufend aktuell, jede Anpassung als begründete `carryover`-Buchung.
+   **Bestandsschutz:** Zieljahre bis 2026 (`DYNAMIC_CARRYOVER_FROM_YEAR = 2027`) und
+   abgeschlossene Vorjahre werden nie angefasst.
+3. **Manuelles Auslösen im Dezember war möglich** (die App schlägt das laufende Jahr vor →
+   Nachspielen von 2025→2026). **Jetzt:** Route lehnt alles außer „laufendes Jahr, im
+   Januar" mit HTTP 400 ab — serverseitig, unabhängig von der App-Version.
+4. **Kein Nachholen:** Der Zeitplan feuerte einmal im Jahr (`5 0 1 1 *`). **Jetzt:** täglich
+   00:05 Europe/Berlin plus bei jedem Serverstart; im Januar wird ausgeführt, solange kein
+   erfolgreicher Lauf protokolliert ist (idempotent).
+5. **Fehlschläge unsichtbar:** nur Erfolge wurden protokolliert, „erfolgreich" kam aus einem
+   nie geschriebenen Feld. **Jetzt:** jeder Lauf mit `success`/`errors` im Audit-Log; Urlaub
+   und Überstunden in **einer** Transaktion (vorher getrennt, entgegen dem Kommentar).
+
+**Nachweis:** 12 neue Tests (`yearEndRolloverHardening.test.ts`, Test 8/8b in
+`vacationEntitlementBooking.test.ts`); Suite 625 grün / 5 rot — dieselben 5 wie vor der
+Änderung (613/5). Simulation 01.01.2027 00:05 auf einer Kopie der Produktionssicherung vom
+07.12.2026: alle Tabellen und alle Daten bis 2026 hash-gleich vorher/nachher, Übertrag 2027 =
+Rest 2026 = Vorschau für alle 15 Mitarbeiter, Konto = Journal, zweiter Lauf bucht nichts.
+
+**Bekannte Grenze:** Ein Urlaub über den Jahreswechsel (z. B. 28.12.–08.01.) wird weiterhin
+vollständig dem Startjahr gebucht. Durch den nachgeführten, unbegrenzten Übertrag ist das in
+der Summe neutral; abgelehnt werden kann ein solcher Antrag nur, wenn der Rest des Startjahres
+nicht reicht. Empfehlung: über den Jahreswechsel zwei Anträge.
+
 ### 🔒 Security
 
 #### Ein auf dem Testserver erzeugtes Admin-Token wurde von der Produktion akzeptiert

@@ -2191,6 +2191,39 @@ OvertimeTransactionManager.createTransaction({
 
 ---
 
+### ADR-009: Jahreswechsel — nachholend, idempotent, Überträge live
+
+**Status:** Accepted (07.12.2026, vor dem ersten echten Lauf 2026/2027)
+
+**Kontext:** Der Jahreswechsel war ein einmaliger Schnappschuss um 00:05 Uhr am 1. Januar
+ohne zweiten Versuch. Er schrieb Überträge fest, die danach nie mehr nachgeführt wurden, und
+eine Anzeige zählte den gespeicherten Überstunden-Übertrag zusätzlich zur ohnehin kumulativen
+Summe (Vorjahr doppelt).
+
+**Entscheidung:**
+- **Überstunden:** Der Übertrag ist keine gespeicherte Größe, sondern wird live gerechnet —
+  `getOvertimeBalanceBeforeMonth(userId, 'YYYY-01')` = Summe aller Monate vor dem Jahr,
+  dieselbe Quelle wie `getOvertimeBalance()`. `overtime_balance.carryoverFromPreviousYear`
+  ist nur noch Protokollwert.
+- **Urlaub:** Übertrag(Y+1) = `calculateCarryover(Rest(Y))` als laufende Invariante.
+  `recordVacationTransaction()` ruft nach jeder Buchung `syncCarryoverIntoFollowingYear()`;
+  Abweichungen werden als begründete `carryover`-Buchung ins Journal geschrieben. Riegel:
+  Zieljahre < 2027 und Zieljahre vor dem laufenden Jahr werden nie angefasst.
+- **Auslösung:** `ensureYearEndRolloverForCurrentYear()` — täglich 00:05 Europe/Berlin und bei
+  jedem Serverstart; wirkt nur im Januar und nur, solange kein erfolgreicher Lauf im Audit-Log
+  steht. Manuell nur im Januar für das laufende Jahr. Urlaub + Überstunden in einer
+  Transaktion; jeder Lauf (auch gescheitert) mit `success` protokolliert.
+
+**Konsequenzen:**
+- ✅ Kein verpasster Jahreswechsel bei Ausfall in der Silvesternacht
+- ✅ Späte Änderungen am Vorjahr wirken korrekt ins neue Jahr
+- ✅ Jahresansicht, Monatsverlauf und Gesamtsaldo können nicht mehr auseinanderlaufen
+- ❌ Ein Admin, der einen Übertrag ab 2027 bewusst abweichend setzt, wird bei der nächsten
+  Buchung im Vorjahr überschrieben — gewollt, solange die Regel „unbegrenzt, kein Verfall" gilt
+- ❌ Urlaub über den Jahreswechsel wird weiter dem Startjahr gebucht (in der Summe neutral)
+
+---
+
 ## 10. Quality Requirements
 
 ### 10.1 Performance
