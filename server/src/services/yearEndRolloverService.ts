@@ -19,7 +19,7 @@
  */
 
 import logger from '../utils/logger.js';
-import { bulkInitializeVacationBalances, calculateCarryover, getVacationBalance } from './vacationBalanceService.js';
+import { bulkInitializeVacationBalances, calculateCarryoverIntoYear, getVacationBalance } from './vacationBalanceService.js';
 import { bulkInitializeOvertimeBalancesForNewYear, getYearEndOvertimeBalance } from './overtimeService.js';
 import { logAudit } from './auditService.js';
 import { db } from '../database/connection.js';
@@ -300,7 +300,7 @@ export function previewYearEndRollover(year: number): {
     let vacationCarryover = 0;
     try {
       const vacationBalance = getVacationBalance(user.id, previousYear);
-      vacationCarryover = calculateCarryover(vacationBalance);
+      vacationCarryover = calculateCarryoverIntoYear(vacationBalance, year);
     } catch (error) {
       warnings.push(`Could not calculate vacation balance: ${error instanceof Error ? error.message : String(error)}`);
     }

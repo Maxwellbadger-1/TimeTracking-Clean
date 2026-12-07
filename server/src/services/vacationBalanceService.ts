@@ -2,6 +2,8 @@ import { db } from '../database/connection.js';
 import {
   recordVacationTransaction,
   calculateCarryover,
+  calculateCarryoverIntoYear,
+  assertCarryoverAllowed,
   syncCarryoverIntoFollowingYear,
   DYNAMIC_CARRYOVER_FROM_YEAR,
 } from './vacationTransactionService.js';
@@ -141,7 +143,7 @@ interface VacationBalanceUpdateInput {
  * @param previousBalance Der Kontostand des Vorjahres (oder null, wenn keiner existiert)
  * @returns Der zu übertragende Betrag — nie negativ, nie gekappt
  */
-export { calculateCarryover };
+export { calculateCarryover, calculateCarryoverIntoYear };
 
 /**
  * Get all vacation balances (optionally filtered by userId or year)
@@ -235,31 +237,9 @@ export function upsertVacationBalance(
     throw new Error('Entitlement must be between 0 and 50 days');
   }
 
-  if (data.carryover < 0) {
-    throw new Error('Carryover must be 0 or greater');
-  }
-
-  // VALIDATION: Check carryover against previous year's remaining balance
-  if (data.carryover > 0) {
-    const previousYear = data.year - 1;
-    const previousBalance = getVacationBalance(data.userId, previousYear);
-
-    if (previousBalance) {
-      const maxCarryover = calculateCarryover(previousBalance);
-      if (data.carryover > maxCarryover) {
-        throw new Error(
-          `Carryover cannot exceed previous year's remaining balance. ` +
-          `Maximum allowed: ${maxCarryover} days (${previousYear} remaining: ${previousBalance.remaining} days)`
-        );
-      }
-    } else {
-      // No previous year balance → carryover should be 0
-      throw new Error(
-        `Cannot set carryover for ${data.year} because no vacation balance exists for ${previousYear}. ` +
-        `Create ${previousYear} balance first, or set carryover to 0.`
-      );
-    }
-  }
+  // Übertrag gegen den Vorjahresrest prüfen — bis 2026 wie bisher (0 … Rest), ab 2027 auch
+  // negativ bis zum Minus des Vorjahres (assertCarryoverAllowed).
+  assertCarryoverAllowed(data.userId, data.year, data.carryover);
 
   // Eine leere Zeichenkette ist keine Begründung — nur ein fehlendes Feld darf den
   // Ersatztext auslösen (Übergangsregel, siehe REQ-06).
@@ -499,31 +479,7 @@ export function updateVacationBalance(
   }
 
   if (data.carryover !== undefined) {
-    if (data.carryover < 0) {
-      throw new Error('Carryover must be 0 or greater');
-    }
-
-    // VALIDATION: Check carryover against previous year's remaining balance
-    if (data.carryover > 0) {
-      const previousYear = existing.year - 1;
-      const previousBalance = getVacationBalance(existing.userId, previousYear);
-
-      if (previousBalance) {
-        const maxCarryover = calculateCarryover(previousBalance);
-        if (data.carryover > maxCarryover) {
-          throw new Error(
-            `Carryover cannot exceed previous year's remaining balance. ` +
-            `Maximum allowed: ${maxCarryover} days (${previousYear} remaining: ${previousBalance.remaining} days)`
-          );
-        }
-      } else {
-        // No previous year balance → carryover should be 0
-        throw new Error(
-          `Cannot set carryover for ${existing.year} because no vacation balance exists for ${previousYear}. ` +
-          `Create ${previousYear} balance first, or set carryover to 0.`
-        );
-      }
-    }
+    assertCarryoverAllowed(existing.userId, existing.year, data.carryover);
   }
 
   if (data.taken !== undefined) {
@@ -738,7 +694,8 @@ export function bulkInitializeVacationBalances(
     // NO expiry date - vacation days remain valid indefinitely
     const previousYear = year - 1;
     const previousBalance = getVacationBalance(user.id, previousYear);
-    const carryover = calculateCarryover(previousBalance);
+    // Ab 2027 1:1 inklusive Minus, bis 2026 unverändert (calculateCarryoverIntoYear).
+    const carryover = calculateCarryoverIntoYear(previousBalance, year);
 
     if (existing) {
       // Ab dem Zieljahr DYNAMIC_CARRYOVER_FROM_YEAR (2027): Übertrag auf den aktuellen
@@ -822,8 +779,9 @@ export function bulkInitializeVacationBalances(
       }
 
       // Übertrag ist die Bewegung, die am ehesten hinterfragt wird — Herkunftsjahr
-      // gehört in die Beschreibung, damit der Kontoauszug sie erklärt.
-      if (carryover > 0) {
+      // gehört in die Beschreibung, damit der Kontoauszug sie erklärt. Ab 2027 auch negativ
+      // (überzogener Urlaub wird vom neuen Anspruch abgezogen); bis 2026 ist carryover ≥ 0.
+      if (carryover !== 0) {
         recordVacationTransaction({
           userId: user.id,
           year,

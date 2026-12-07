@@ -11,7 +11,7 @@ import { getAvailableOvertimeBalance } from './overtimeTransactionService.js';
 import { broadcastEvent } from '../websocket/server.js';
 import { formatDate } from '../utils/timezone.js';
 import { recordVacationTransaction } from './vacationTransactionService.js';
-import { calculateCarryover, calculateProRataVacationDays, upsertVacationBalance } from './vacationBalanceService.js';
+import { calculateCarryoverIntoYear, calculateProRataVacationDays, upsertVacationBalance } from './vacationBalanceService.js';
 import { createWorkPeriodContext } from './workPeriodContext.js';
 // BL-02 (Phase 14.1, D-02) — STATISCHER ESM-IMPORT STATT CommonJS-Aufruf.
 //
@@ -1768,7 +1768,8 @@ export function initializeVacationBalance(
   // Check if previous year balance exists for carryover
   const previousYear = year - 1;
   const previousBalance = getVacationBalance(userId, previousYear);
-  const carryover = calculateCarryover(previousBalance);
+  // Ab Zieljahr 2027 1:1 inklusive Minus, bis 2026 unverändert (calculateCarryoverIntoYear).
+  const carryover = calculateCarryoverIntoYear(previousBalance, year);
 
   // Delegate to the booking path — books entitlement/carryover atomically in the same
   // db.transaction() that creates/updates the row (CR-02 / Gap 1 + Zusatzbefund, 06-04).

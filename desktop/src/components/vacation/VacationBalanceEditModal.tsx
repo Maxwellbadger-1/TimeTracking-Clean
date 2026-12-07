@@ -81,10 +81,12 @@ export function VacationBalanceEditModal({
       isValid = false;
     }
 
-    // Validate carryover
-    const carryoverNum = parseInt(carryover);
-    if (isNaN(carryoverNum) || carryoverNum < 0) {
-      setCarryoverError('Übertrag darf nicht negativ sein');
+    // Validate carryover — seit v1.9.3 auch negativ (überzogener Urlaub wird ab 2027 1:1 ins
+    // Folgejahr übernommen) und mit halben Tagen. Den zulässigen Bereich (zwischen 0 und dem
+    // Vorjahresrest) prüft der Server verbindlich (assertCarryoverAllowed).
+    const carryoverNum = parseFloat(carryover);
+    if (!Number.isFinite(carryoverNum)) {
+      setCarryoverError('Bitte eine Zahl eingeben');
       isValid = false;
     }
 
@@ -112,7 +114,9 @@ export function VacationBalanceEditModal({
         userId: balance.userId,
         year,
         entitlement: parseInt(entitlement),
-        carryover: parseInt(carryover),
+        // parseFloat statt parseInt: ein Übertrag von 2,5 Tagen wurde sonst beim Speichern
+        // still auf 2 abgeschnitten und als Korrektur gebucht.
+        carryover: parseFloat(carryover),
         reason: reason.trim(),
       });
 
@@ -134,7 +138,7 @@ export function VacationBalanceEditModal({
   };
 
   // Calculate preview
-  const total = (parseInt(entitlement) || 0) + (parseInt(carryover) || 0);
+  const total = (parseInt(entitlement) || 0) + (parseFloat(carryover) || 0);
   const remaining = total - balance.taken;
 
   return (
@@ -177,9 +181,8 @@ export function VacationBalanceEditModal({
           value={carryover}
           onChange={(e) => setCarryover(e.target.value)}
           error={carryoverError}
-          min="0"
-          step="1"
-          helperText="Übertrag aus Vorjahr"
+          step="any"
+          helperText="Übertrag aus Vorjahr (negativ = Vorjahr überzogen, wird abgezogen)"
         />
 
         {/* Reason */}

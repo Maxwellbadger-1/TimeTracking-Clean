@@ -398,6 +398,13 @@ GET /api/reports/overtime/user/:userId?year=2026&month=12  → reportService ❌
   BUrlG und damit zulässig; die Regel sollte arbeitsvertraglich festgehalten sein. Die frühere
   Angabe „max. 5 Tage bis 31.03." galt nie im Code (`calculateCarryover()`,
   `server/src/services/vacationTransactionService.ts`).
+- **Übertrag 1:1 im Plus wie im Minus (Anwenderentscheidung 07.12.2026, ab Zieljahr 2027):**
+  „+ und − soll 1:1 mit ins neue Jahr, nichts genullt." Wer das Vorjahr überzogen hat,
+  startet mit negativem Übertrag; die Tage gehen vom neuen Anspruch ab
+  (`calculateCarryoverIntoYear()`). Ein Admin darf ein Minus ganz oder teilweise erlassen,
+  aber keinen Übertrag außerhalb von 0 … Vorjahresrest setzen (`assertCarryoverAllowed()`).
+  Überträge in die Jahre bis 2026 folgen der alten Regel (Minus → 0, Bestandsschutz).
+  Überstunden laufen ohnehin kumulativ 1:1 weiter (Plus wie Minus).
 - **Übertrag wird nachgeführt (ab Zieljahr 2027):** Ändert sich der Rest des Vorjahres noch
   (Genehmigung, Storno, Krankmeldung nach dem Jahreswechsel), passt sich der Übertrag des
   Folgejahres automatisch an — als eigene, begründete Buchung im Urlaubs-Journal. Überträge

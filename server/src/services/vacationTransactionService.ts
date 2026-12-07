@@ -65,6 +65,80 @@ export function calculateCarryover(
     : 0;
 }
 
+/**
+ * Übertrag ins Zieljahr — 1:1, im Plus wie im Minus (Entscheidung des Anwenders 07.12.2026:
+ * „+ und − soll 1:1 mit ins neue Jahr, nichts genullt").
+ *
+ * Wer am 31.12. sein Konto um 2 Tage überzogen hat, startet mit Übertrag −2; die Tage werden
+ * vom neuen Anspruch abgezogen statt erlassen. Gleiches Prinzip wie beim Überstundensaldo, der
+ * ohnehin kumulativ weiterläuft.
+ *
+ * Bestandsschutz: Für Zieljahre vor DYNAMIC_CARRYOVER_FROM_YEAR (bis 2026) gilt unverändert die
+ * alte Regel `calculateCarryover` (negativer Rest → 0) — bereits gebuchte Jahre werden nicht
+ * neu bewertet.
+ */
+export function calculateCarryoverIntoYear(
+  previousBalance: { remaining: number } | null,
+  targetYear: number
+): number {
+  if (targetYear < DYNAMIC_CARRYOVER_FROM_YEAR) {
+    return calculateCarryover(previousBalance);
+  }
+  return previousBalance ? round2(Number(previousBalance.remaining) || 0) : 0;
+}
+
+/**
+ * Zulässiger Bereich für einen manuell gesetzten Übertrag (Admin-Formular, Upsert).
+ * Bis 2026: 0 … Vorjahresrest (alte Regel). Ab 2027: zwischen 0 und dem Vorjahresrest — bei
+ * positivem Rest 0 … Rest, bei negativem Rest Rest … 0 (ein Admin darf ein Minus ganz oder
+ * teilweise erlassen, aber keines erfinden).
+ * Wirft mit verständlicher Meldung, wenn `carryover` außerhalb liegt.
+ */
+export function assertCarryoverAllowed(
+  userId: number,
+  year: number,
+  carryover: number
+): void {
+  if (!Number.isFinite(carryover)) {
+    throw new Error('Carryover must be a number');
+  }
+  if (year < DYNAMIC_CARRYOVER_FROM_YEAR && carryover < 0) {
+    throw new Error('Carryover must be 0 or greater');
+  }
+  if (carryover === 0) {
+    return;
+  }
+
+  const previousYear = year - 1;
+  const previousBalance = db.prepare(`
+    SELECT remaining FROM vacation_balance WHERE userId = ? AND year = ?
+  `).get(userId, previousYear) as { remaining: number } | undefined;
+
+  if (!previousBalance) {
+    throw new Error(
+      `Cannot set carryover for ${year} because no vacation balance exists for ${previousYear}. ` +
+      `Create ${previousYear} balance first, or set carryover to 0.`
+    );
+  }
+
+  const limit = calculateCarryoverIntoYear(previousBalance, year);
+  const lower = Math.min(0, limit);
+  const upper = Math.max(0, limit);
+  if (year < DYNAMIC_CARRYOVER_FROM_YEAR && carryover > upper + 1e-9) {
+    // Bis 2026 wörtlich die bisherige Meldung.
+    throw new Error(
+      `Carryover cannot exceed previous year's remaining balance. ` +
+      `Maximum allowed: ${upper} days (${previousYear} remaining: ${previousBalance.remaining} days)`
+    );
+  }
+  if (carryover < lower - 1e-9 || carryover > upper + 1e-9) {
+    throw new Error(
+      `Carryover must be between ${lower} and ${upper} days ` +
+      `(${previousYear} remaining: ${previousBalance.remaining} days)`
+    );
+  }
+}
+
 export type VacationTransactionType =
   | 'entitlement'
   | 'carryover'
@@ -483,7 +557,8 @@ export function recordVacationTransaction(input: RecordVacationTransactionInput)
  * genehmigt, storniert oder durch Krankmeldung zurückgebucht, blieb der Übertrag falsch:
  * Mitarbeiter bekamen Tage geschenkt oder verloren sie, ohne dass es auffiel.
  *
- * Jetzt gilt die Invariante „Übertrag(Y+1) = calculateCarryover(Rest(Y))" laufend. Jede
+ * Jetzt gilt die Invariante „Übertrag(Y+1) = Rest(Y)" laufend — 1:1, auch im Minus
+ * (calculateCarryoverIntoYear). Jede
  * Abweichung wird als nachvollziehbare `carryover`-Buchung mit Begründung ins Journal
  * geschrieben — kein stilles Umschreiben.
  *
@@ -524,7 +599,8 @@ export function syncCarryoverIntoFollowingYear(
     return false;
   }
 
-  const sollUebertrag = round2(calculateCarryover({ remaining: Number(source.remaining) || 0 }));
+  // 1:1 inklusive Minus (calculateCarryoverIntoYear; targetYear ≥ 2027 ist hier garantiert).
+  const sollUebertrag = calculateCarryoverIntoYear({ remaining: Number(source.remaining) || 0 }, targetYear);
   const istUebertrag = round2(Number(target.carryover) || 0);
   const diff = round2(sollUebertrag - istUebertrag);
 

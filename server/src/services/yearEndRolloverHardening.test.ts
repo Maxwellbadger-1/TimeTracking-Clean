@@ -1,8 +1,10 @@
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
 import { db } from '../database/connection.js';
-import { getVacationBalance, bulkInitializeVacationBalances } from './vacationBalanceService.js';
+import { getVacationBalance, bulkInitializeVacationBalances, upsertVacationBalance } from './vacationBalanceService.js';
 import { initializeVacationBalance } from './absenceService.js';
 import {
+  calculateCarryoverIntoYear,
+  assertCarryoverAllowed,
   recordVacationTransaction,
   syncCarryoverIntoFollowingYear,
   getVacationTransactions,
@@ -267,6 +269,95 @@ describe('Jahreswechsel-Härtung', () => {
       const entry = getYearEndRolloverHistory().find((h) => h.year === 1999);
       expect(entry).toBeDefined();
       expect(entry?.success).toBe(false);
+    });
+  });
+
+  describe('Übertrag 1:1 im Plus wie im Minus (Entscheidung 07.12.2026)', () => {
+    function overdraw(userId: number, year: number, days: number) {
+      recordVacationTransaction({
+        userId, year, date: `${year}-12-15`, type: 'vacation_taken', days: -days,
+        description: 'Urlaub (Test, überzogen)', referenceType: 'manual',
+      });
+    }
+
+    it('Regel: bis Zieljahr 2026 unverändert (Minus → 0), ab 2027 1:1', () => {
+      expect(calculateCarryoverIntoYear({ remaining: -2 }, 2026)).toBe(0);
+      expect(calculateCarryoverIntoYear({ remaining: 3.5 }, 2026)).toBe(3.5);
+      expect(calculateCarryoverIntoYear({ remaining: -2 }, 2027)).toBe(-2);
+      expect(calculateCarryoverIntoYear({ remaining: 3.5 }, 2027)).toBe(3.5);
+      expect(calculateCarryoverIntoYear(null, 2027)).toBe(0);
+    });
+
+    it('überzogenes Konto: Folgejahr startet mit Minus-Übertrag, als Buchung im Journal', () => {
+      const userId = createTestUser();
+      initializeVacationBalance(userId, 2060); // 25 Tage
+      overdraw(userId, 2060, 27);              // Rest −2
+      expect(getVacationBalance(userId, 2060)?.remaining).toBe(-2);
+
+      const next = initializeVacationBalance(userId, 2061);
+      expect(next.carryover).toBe(-2);
+      expect(next.remaining).toBe(23); // 25 Anspruch − 2 aus dem Vorjahr
+      const carryTx = getVacationTransactions(userId, { year: 2061 }).filter((t) => t.type === 'carryover');
+      expect(carryTx.map((t) => t.days)).toEqual([-2]);
+      expect(getVacationBalanceFromTransactions(userId, 2061)).toBe(23);
+    });
+
+    it('Nachführung läuft auch ins Minus und wieder zurück', () => {
+      const userId = createTestUser();
+      initializeVacationBalance(userId, 2060);
+      initializeVacationBalance(userId, 2061); // Übertrag 25
+
+      overdraw(userId, 2060, 27);
+      expect(getVacationBalance(userId, 2061)?.carryover).toBe(-2);
+
+      recordVacationTransaction({
+        userId, year: 2060, date: '2060-12-20', type: 'vacation_reverted', days: 5,
+        description: 'Storno (Test)', referenceType: 'manual',
+      });
+      const b = getVacationBalance(userId, 2061)!;
+      expect(b.carryover).toBe(3);
+      expect(getVacationBalanceFromTransactions(userId, 2061)).toBe(b.entitlement + b.carryover - b.taken);
+    });
+
+    it('Massenanlage (Jahreswechsel) bucht den Minus-Übertrag', () => {
+      const userId = createTestUser();
+      initializeVacationBalance(userId, 2060);
+      overdraw(userId, 2060, 26); // Rest −1
+
+      bulkInitializeVacationBalances(2061);
+      const b = getVacationBalance(userId, 2061)!;
+      expect(b.carryover).toBe(-1);
+      expect(b.remaining).toBe(24);
+      const carryTx = getVacationTransactions(userId, { year: 2061 }).filter((t) => t.type === 'carryover');
+      expect(carryTx.map((t) => t.days)).toEqual([-1]);
+    });
+
+    it('Admin darf ein Minus ganz/teilweise erlassen, aber keines erfinden oder vergrößern', () => {
+      const userId = createTestUser();
+      initializeVacationBalance(userId, 2060);
+      overdraw(userId, 2060, 27); // Rest −2
+
+      expect(() => assertCarryoverAllowed(userId, 2061, -2)).not.toThrow();
+      expect(() => assertCarryoverAllowed(userId, 2061, -1)).not.toThrow();
+      expect(() => assertCarryoverAllowed(userId, 2061, 0)).not.toThrow();
+      expect(() => assertCarryoverAllowed(userId, 2061, -3)).toThrow(/between -2 and 0/);
+      expect(() => assertCarryoverAllowed(userId, 2061, 1)).toThrow(/between -2 and 0/);
+      // Bis 2026 bleibt jeder negative Übertrag verboten.
+      expect(() => assertCarryoverAllowed(userId, 2026, -1)).toThrow(/0 or greater/);
+    });
+
+    it('Admin-Upsert auf ein Konto mit Minus-Übertrag (nur Anspruch geändert) wird angenommen', () => {
+      const userId = createTestUser();
+      initializeVacationBalance(userId, 2060);
+      overdraw(userId, 2060, 27);
+      initializeVacationBalance(userId, 2061); // Übertrag −2
+
+      const updated = upsertVacationBalance({
+        userId, year: 2061, entitlement: 28, carryover: -2, reason: 'Anspruch erhöht (Test)',
+      });
+      expect(updated.carryover).toBe(-2);
+      expect(updated.entitlement).toBe(28);
+      expect(updated.remaining).toBe(26);
     });
   });
 });
