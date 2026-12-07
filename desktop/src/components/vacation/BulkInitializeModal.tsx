@@ -79,7 +79,7 @@ export function BulkInitializeModal({
               • Verwendet <strong>vacationDaysPerYear</strong> aus Mitarbeiterprofil
             </li>
             <li>
-              • Berechnet automatischen <strong>Übertrag</strong> aus Vorjahr (max. 5 Tage)
+              • Übernimmt den Resturlaub aus dem Vorjahr als <strong>Übertrag</strong> (ab 2027 1:1, auch im Minus)
             </li>
             <li>
               • Überspringt bereits existierende Konten

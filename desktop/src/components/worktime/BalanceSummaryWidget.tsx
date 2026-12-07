@@ -91,15 +91,15 @@ export function BalanceSummaryWidget({ userId }: BalanceSummaryWidgetProps) {
     );
   }
 
-  // Calculate breakdown from yearly and monthly data
+  // Gesamtsaldo = Übertrag + im laufenden Jahr erarbeitet. Der Server liefert beides in
+  // derselben Antwort (`overtime` enthält den Übertrag bereits). Bis v1.9.3 stand der
+  // Übertrag hier fest auf 0 und „Saldo {Jahr}" zeigte den Gesamtsaldo — am 2. Januar sah
+  // man so den kompletten Vorjahresstand als „Saldo 2027", ohne Übertragszeile.
   const totalBalance = yearlyReport.summary.overtime;
-  const earnedThisYear = yearlyReport.summary.overtime;
+  const carryoverFromPreviousYear = Math.round((yearlyReport.carryoverFromPreviousYear ?? 0) * 100) / 100;
+  const earnedThisYear = Math.round((totalBalance - carryoverFromPreviousYear) * 100) / 100;
   const currentMonthEarned = monthlyReport.summary.overtime;
   const previousYear = currentYear - 1;
-
-  // Calculate carryover: total - earned this year
-  // This approximates the carryover (not 100% accurate but consistent with the endpoint)
-  const carryoverFromPreviousYear = 0; // We don't have this data from the new endpoint
 
   const isPositive = totalBalance >= 0;
 
@@ -165,7 +165,7 @@ export function BalanceSummaryWidget({ userId }: BalanceSummaryWidgetProps) {
           <div className="flex items-center gap-2">
             <BarChart3 className="w-4 h-4 text-blue-600 dark:text-blue-400" />
             <span className="text-sm font-medium text-gray-700 dark:text-gray-300">
-              Saldo {currentYear}
+              {carryoverFromPreviousYear !== 0 ? `Erarbeitet ${currentYear}` : `Saldo ${currentYear}`}
             </span>
           </div>
           <span

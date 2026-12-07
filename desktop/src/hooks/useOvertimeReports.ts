@@ -54,6 +54,9 @@ export interface OvertimeReportSummary {
     actualHours: number;
     overtime: number;
   };
+  // Nur Jahresabfrage: Saldo aller Monate vor dem 01.01. des Jahres (live vom Server).
+  // `summary.overtime` enthält diesen Übertrag bereits.
+  carryoverFromPreviousYear?: number;
   // breakdown is now optional (monthly endpoint returns only daily, yearly returns nothing)
   breakdown?: {
     daily?: Array<{ date: string; target: number; actual: number; overtime: number }>;
@@ -131,6 +134,7 @@ export function useOvertimeReport(userId: number, year: number, month?: number, 
             actualHours: data.actualHours,
             overtime: data.overtime,
           },
+          carryoverFromPreviousYear: Number(data.carryoverFromPreviousYear) || 0,
         };
       }
     },
