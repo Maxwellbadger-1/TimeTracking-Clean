@@ -333,6 +333,31 @@ Nächte (inklusive des 03:15-Laufs im Serverprozess) ist Gegenstand von Plan 09.
 
 ---
 
+## [1.9.2] - 2026-12-07
+
+Desktop-Nachzug zu Punkt 6 oben (Urlaub über den Jahreswechsel). Keine Serveränderung, keine
+Datenbankmigration, keine Änderung an Bestandsdaten.
+
+### 🐛 Fixed
+
+#### Urlaubsantrag über den Jahreswechsel wurde im Formular blockiert
+**Was:** Das Antragsformular verglich die **Gesamttage** eines Urlaubs mit dem Rest des
+**laufenden** Jahres (`AbsenceRequestForm.tsx`, `useBalances.ts:28`). Ein Urlaub
+28.12.2026–08.01.2027 (8 Tage) wurde bei 6 Tagen Rest mit „Du hast nur noch 6 Urlaubstage
+verfügbar" abgewiesen, obwohl der Server ihn in 4 Tage 2026 + 4 Tage 2027 aufteilt und annimmt.
+Ein Urlaub ganz im Folgejahr wurde ebenfalls am Rest des laufenden Jahres gemessen.
+
+**Jetzt:** Prüfung je Kalenderjahr wie auf dem Server (`utils/vacationYearSplit.ts`). Geprüft
+wird nur, was das Formular sicher kennt — den Rest des laufenden Jahres; alle anderen Jahre
+prüft der Server verbindlich. Die Vorschau zeigt bei Jahreswechsel „davon 2026: 4 Tage · 2027:
+4 Tage", und nach dem Absenden meldet die App, welche Teilanträge angelegt wurden.
+
+**Nachweis:** `npx tsx src/utils/vacationYearSplit.test.ts` (10 Fälle, u. a. Praxisfall
+28.12.–08.01. mit Feiertagen = 4 + 4 Tage), `timeUtils.periods.test.ts` unverändert grün,
+`npx tsc --noEmit` sauber.
+
+---
+
 ## [1.9.1] - 2026-08-28
 
 Fehlerbehebung. Zwei Defekte aus dem Vorfall vom 27.08.2026, beide mit Regressionstests
