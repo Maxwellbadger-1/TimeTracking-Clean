@@ -752,6 +752,120 @@ export function createAbsenceRequest(
 }
 
 /**
+ * Zerlegt einen Zeitraum an den Jahresgrenzen: 28.12.2026–08.01.2027 →
+ * [28.12.2026–31.12.2026, 01.01.2027–08.01.2027]. Reine Datumsarithmetik auf
+ * 'YYYY-MM-DD'-Zeichenketten — keine Zeitzonenumrechnung, kein Date-Objekt.
+ */
+export function splitPeriodByYear(
+  startDate: string,
+  endDate: string
+): Array<{ startDate: string; endDate: string }> {
+  const startYear = parseInt(startDate.substring(0, 4), 10);
+  const endYear = parseInt(endDate.substring(0, 4), 10);
+  const segments: Array<{ startDate: string; endDate: string }> = [];
+
+  for (let year = startYear; year <= endYear; year++) {
+    segments.push({
+      startDate: year === startYear ? startDate : `${year}-01-01`,
+      endDate: year === endYear ? endDate : `${year}-12-31`,
+    });
+  }
+
+  return segments;
+}
+
+function formatGermanDate(date: string): string {
+  const [year, month, day] = date.split('-');
+  return `${day}.${month}.${year}`;
+}
+
+/**
+ * Legt einen Abwesenheitsantrag an — URLAUB ÜBER DEN JAHRESWECHSEL wird dabei je Jahr in
+ * eigene Anträge aufgeteilt (Dezember 2026).
+ *
+ * WARUM: Ein Urlaubsantrag wurde bisher vollständig dem Jahr des Startdatums gebucht und nur
+ * gegen dessen Rest geprüft. 28.12.–08.01. zog damit auch die Januar-Tage vom alten Jahr ab;
+ * reichte der alte Rest nicht, wurde der Antrag abgelehnt, obwohl der neue Jahresanspruch ihn
+ * gedeckt hätte. Üblich (Oracle, SAP) ist die Aufteilung am 31.12.: jedes Jahr trägt seine
+ * eigenen Tage, gezählt mit seinen eigenen Feiertagen, geprüft und gebucht gegen sein eigenes
+ * Konto.
+ *
+ * UMSETZUNG: Jeder Teil ist ein ganz normaler Antrag und läuft durch createAbsenceRequest —
+ * Genehmigung, Ablehnung, Storno, Krankmeldung und Überstunden-Gutschrift verhalten sich
+ * damit exakt wie bei jedem anderen Antrag, ohne Sonderfall.
+ *
+ * - Nur Typ 'vacation'. Krankheit, Überstundenausgleich und unbezahlter Urlaub haben kein
+ *   Jahreskonto und bleiben ein Antrag.
+ * - Alle Teile entstehen in EINER Transaktion: scheitert ein Teil (z. B. zu wenig Resturlaub
+ *   im neuen Jahr), entsteht keiner.
+ * - Teile ohne Arbeitstag (nur Wochenende/Feiertage) entfallen.
+ * - Die Begründung bekommt „Teil i/n, Gesamtzeitraum …", damit der Admin den Zusammenhang sieht.
+ *
+ * @returns die angelegten Anträge in zeitlicher Reihenfolge (meist genau einer)
+ */
+export function createAbsenceRequestSplitByYear(
+  data: AbsenceRequestCreateInput
+): AbsenceRequest[] {
+  const crossesYear = data.startDate.substring(0, 4) !== data.endDate.substring(0, 4);
+
+  if (data.type !== 'vacation' || !crossesYear) {
+    return [createAbsenceRequest(data)];
+  }
+
+  const validation = validateAbsenceDates(data);
+  if (!validation.valid) {
+    throw new Error(validation.error);
+  }
+
+  const user = db
+    .prepare('SELECT weeklyHours, workSchedule FROM users WHERE id = ?')
+    .get(data.userId) as { weeklyHours: number; workSchedule: string | null } | undefined;
+
+  if (!user) {
+    throw new Error('User not found');
+  }
+
+  const workSchedule = user.workSchedule ? JSON.parse(user.workSchedule) : null;
+
+  // Gleiche Zählung wie createAbsenceRequest für Urlaub (Arbeitszeitmodell + Feiertage).
+  const segments = splitPeriodByYear(data.startDate, data.endDate).filter(
+    (segment) =>
+      countWorkingDaysForUser(segment.startDate, segment.endDate, workSchedule, user.weeklyHours, db) > 0
+  );
+
+  if (segments.length === 0) {
+    throw new Error('Absence request must span at least one business day');
+  }
+
+  if (segments.length === 1) {
+    return [createAbsenceRequest({ ...data, ...segments[0] })];
+  }
+
+  const gesamt = `${formatGermanDate(data.startDate)}–${formatGermanDate(data.endDate)}`;
+
+  const createAll = db.transaction(() =>
+    segments.map((segment, index) => {
+      const hinweis = `Teil ${index + 1}/${segments.length}, Urlaub über den Jahreswechsel (Gesamtzeitraum ${gesamt})`;
+      return createAbsenceRequest({
+        ...data,
+        startDate: segment.startDate,
+        endDate: segment.endDate,
+        reason: data.reason ? `${data.reason} — ${hinweis}` : hinweis,
+      });
+    })
+  );
+
+  const created = createAll();
+
+  logger.info(
+    { userId: data.userId, startDate: data.startDate, endDate: data.endDate, parts: created.map((r) => r.id) },
+    '✂️ Urlaub über den Jahreswechsel in Teilanträge je Jahr aufgeteilt'
+  );
+
+  return created;
+}
+
+/**
  * Update absence request
  */
 export function updateAbsenceRequest(
@@ -781,6 +895,16 @@ export function updateAbsenceRequest(
     const validation = validateAbsenceDates({ startDate, endDate });
     if (!validation.valid) {
       throw new Error(validation.error);
+    }
+
+    // Ein Urlaub über den Jahreswechsel entsteht nur über createAbsenceRequestSplitByYear
+    // (je Jahr ein eigener Antrag). Durch nachträgliches Verschieben eines Antrags darf er
+    // nicht entstehen — sonst würde er wieder komplett dem Startjahr gebucht.
+    if (existing.type === 'vacation' && startDate.substring(0, 4) !== endDate.substring(0, 4)) {
+      throw new Error(
+        'Ein Urlaub über den Jahreswechsel kann nicht durch Ändern eines Antrags entstehen. ' +
+        'Bitte diesen Antrag löschen und neu stellen — er wird dann automatisch je Jahr aufgeteilt.'
+      );
     }
 
     // FIX (Bug #1): Use workSchedule-aware calculation (same as createAbsenceRequest)

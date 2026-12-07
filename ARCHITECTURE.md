@@ -2220,7 +2220,9 @@ Summe (Vorjahr doppelt).
 - ✅ Jahresansicht, Monatsverlauf und Gesamtsaldo können nicht mehr auseinanderlaufen
 - ❌ Ein Admin, der einen Übertrag ab 2027 bewusst abweichend setzt, wird bei der nächsten
   Buchung im Vorjahr überschrieben — gewollt, solange die Regel „unbegrenzt, kein Verfall" gilt
-- ❌ Urlaub über den Jahreswechsel wird weiter dem Startjahr gebucht (in der Summe neutral)
+- ✅ Urlaub über den Jahreswechsel wird beim Anlegen je Jahr in eigene Anträge geteilt
+  (`createAbsenceRequestSplitByYear`, atomar) — jedes Jahr bucht seine eigenen Tage
+- ❌ Der Admin genehmigt die Teile eines solchen Urlaubs einzeln
 
 ---
 

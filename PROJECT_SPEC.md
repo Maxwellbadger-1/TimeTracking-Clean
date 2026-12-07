@@ -404,6 +404,8 @@ GET /api/reports/overtime/user/:userId?year=2026&month=12  → reportService ❌
   in die Jahre bis 2026 bleiben unverändert (Bestandsschutz).
 - **Jahreswechsel:** automatisch, täglich 00:05 Uhr geprüft und im Januar ausgeführt bzw.
   nachgeholt; zusätzlich bei jedem Serverstart. Manuell nur im Januar für das laufende Jahr.
+- **Urlaub über den Jahreswechsel:** wird beim Anlegen am 31.12. in einen Antrag je Jahr
+  aufgeteilt; jeder Teil wird gegen das Konto seines Jahres geprüft und gebucht.
 
 **Data Structure (per user per year):**
 ```typescript

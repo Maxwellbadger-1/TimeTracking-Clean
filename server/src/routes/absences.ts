@@ -9,7 +9,7 @@ import { absenceCreationLimiter } from '../middleware/rateLimits.js';
 import {
   getAbsenceRequestsPaginated,
   getAbsenceRequestById,
-  createAbsenceRequest,
+  createAbsenceRequestSplitByYear,
   updateAbsenceRequest,
   approveAbsenceRequest,
   rejectAbsenceRequest,
@@ -279,14 +279,17 @@ router.post(
         reason: data.reason,
       }, '🔄 Calling createAbsenceRequest() with params');
 
-      // Create absence request
-      const request = createAbsenceRequest({
+      // Create absence request — Urlaub über den Jahreswechsel wird je Jahr in eigene
+      // Anträge aufgeteilt (createAbsenceRequestSplitByYear). In allen anderen Fällen genau
+      // ein Antrag, identisch zum bisherigen createAbsenceRequest-Aufruf.
+      const createdRequests = createAbsenceRequestSplitByYear({
         userId,
         type: data.type,
         startDate: data.startDate,
         endDate: data.endDate,
         reason: data.reason,
       });
+      const request = createdRequests[0];
 
       // ============================================================================
       // 🔥 DEBUG POINT 4: After createAbsenceRequest success
@@ -313,13 +316,16 @@ router.post(
         }
         const employeeName = `${employee.firstName} ${employee.lastName}`;
         logger.info({ employeeName, type: request.type }, '📧 Sending notification to admins...');
-        notifyAbsenceRequested(
-          employeeName,
-          request.type,
-          request.startDate,
-          request.endDate,
-          request.days
-        );
+        // Je Teilantrag eine Benachrichtigung — der Admin genehmigt die Teile einzeln.
+        for (const part of createdRequests) {
+          notifyAbsenceRequested(
+            employeeName,
+            part.type,
+            part.startDate,
+            part.endDate,
+            part.days
+          );
+        }
         logger.info('✅ Notification sent');
       } else {
         logger.info('⏭️  Skipping notification (admin created for self)');
@@ -329,19 +335,28 @@ router.post(
       // 🔥 DEBUG POINT 6: Audit logging
       // ============================================================================
       logger.info({ requestId: request.id, userId: req.session.user!.id }, '📝 Logging audit entry...');
-      logAudit(req.session.user!.id, 'create', 'absence_request', request.id, {
-        type: request.type,
-        startDate: request.startDate,
-        endDate: request.endDate,
-        days: request.days,
-      });
+      for (const part of createdRequests) {
+        logAudit(req.session.user!.id, 'create', 'absence_request', part.id, {
+          type: part.type,
+          startDate: part.startDate,
+          endDate: part.endDate,
+          days: part.days,
+          ...(createdRequests.length > 1
+            ? { splitByYear: true, originalStartDate: data.startDate, originalEndDate: data.endDate }
+            : {}),
+        });
+      }
       logger.info('✅ Audit logged');
 
       logger.info('🎉 POST /api/absences - SUCCESS 🎉');
       res.status(201).json({
         success: true,
         data: request,
-        message: 'Absence request created successfully',
+        message: createdRequests.length > 1
+          ? `Urlaub über den Jahreswechsel: ${createdRequests.length} Anträge angelegt (${createdRequests
+              .map((r) => `${r.startDate}–${r.endDate}: ${r.days} Tage`)
+              .join(', ')})`
+          : 'Absence request created successfully',
       });
     } catch (error) {
       // ============================================================================
@@ -451,7 +466,8 @@ router.put(
 
         if (
           error.message.includes('Cannot modify') ||
-          error.message.includes('Invalid')
+          error.message.includes('Invalid') ||
+          error.message.includes('Jahreswechsel')
         ) {
           res.status(400).json({
             success: false,

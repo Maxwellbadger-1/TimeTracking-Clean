@@ -40,16 +40,23 @@ ab dem 01.01.2027 gewirkt hätten. Kein Fix braucht eine Migration oder Schemaä
    nie geschriebenen Feld. **Jetzt:** jeder Lauf mit `success`/`errors` im Audit-Log; Urlaub
    und Überstunden in **einer** Transaktion (vorher getrennt, entgegen dem Kommentar).
 
-**Nachweis:** 12 neue Tests (`yearEndRolloverHardening.test.ts`, Test 8/8b in
-`vacationEntitlementBooking.test.ts`); Suite 625 grün / 5 rot — dieselben 5 wie vor der
-Änderung (613/5). Simulation 01.01.2027 00:05 auf einer Kopie der Produktionssicherung vom
+**Nachweis:** 20 neue Tests (`yearEndRolloverHardening.test.ts`, `absenceYearSplit.test.ts`,
+Test 8/8b in `vacationEntitlementBooking.test.ts`); Suite 633 grün / 5 rot — dieselben 5 wie
+vor der Änderung (613/5). Simulation 01.01.2027 00:05 auf einer Kopie der Produktionssicherung vom
 07.12.2026: alle Tabellen und alle Daten bis 2026 hash-gleich vorher/nachher, Übertrag 2027 =
 Rest 2026 = Vorschau für alle 15 Mitarbeiter, Konto = Journal, zweiter Lauf bucht nichts.
 
-**Bekannte Grenze:** Ein Urlaub über den Jahreswechsel (z. B. 28.12.–08.01.) wird weiterhin
-vollständig dem Startjahr gebucht. Durch den nachgeführten, unbegrenzten Übertrag ist das in
-der Summe neutral; abgelehnt werden kann ein solcher Antrag nur, wenn der Rest des Startjahres
-nicht reicht. Empfehlung: über den Jahreswechsel zwei Anträge.
+6. **Urlaub über den Jahreswechsel wurde komplett dem Startjahr gebucht** (28.12.–08.01. zog
+   auch die Januar-Tage vom alten Jahr ab und wurde abgelehnt, wenn dessen Rest nicht
+   reichte). **Jetzt:** `createAbsenceRequestSplitByYear()` teilt ihn beim Anlegen am 31.12.
+   in einen Antrag je Jahr — gezählt mit den Feiertagen des jeweiligen Jahres, geprüft und
+   gebucht gegen das jeweilige Jahreskonto, atomar (scheitert ein Teil, entsteht keiner).
+   Teile ohne Arbeitstag entfallen; die Begründung trägt „Teil i/n, Gesamtzeitraum …".
+   Genehmigung, Storno und Überstunden-Gutschrift laufen unverändert, weil jeder Teil ein
+   normaler Antrag ist. Nur Urlaub; andere Typen bleiben ein Antrag. Ein bestehender Antrag
+   kann nicht nachträglich über den Jahreswechsel verschoben werden (HTTP 400). Praxistest auf
+   der Sicherungskopie: 28.12.2026–08.01.2027 → 4 Tage aus 2026, 4 Tage aus 2027 (Neujahr und
+   Hl. Drei Könige ausgenommen), Übertrag 2027 zieht von 6 auf 2 nach.
 
 ### 🔒 Security
 
