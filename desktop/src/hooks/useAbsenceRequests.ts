@@ -125,7 +125,13 @@ export function useCreateAbsenceRequest() {
         throw new Error(response.error || 'Failed to create absence request');
       }
 
-      return response.data;
+      // Urlaub über den Jahreswechsel: Der Server legt je Jahr einen Antrag an und meldet das
+      // in `message` (server/src/routes/absences.ts, POST). `data` bleibt der erste Teil.
+      const splitMessage = response.message?.startsWith('Urlaub über den Jahreswechsel')
+        ? response.message.replace(/(\d{4})-(\d{2})-(\d{2})/g, '$3.$2.$1')
+        : null;
+
+      return { request: response.data, splitMessage };
     },
     onMutate: async (newRequest) => {
       // Cancel outgoing refetches
@@ -159,13 +165,15 @@ export function useCreateAbsenceRequest() {
 
       return { previousRequests };
     },
-    onSuccess: async (data) => {
+    onSuccess: async ({ request, splitMessage }) => {
       // Use centralized invalidation to ensure all affected queries are updated
       // This includes absence, vacation, and OVERTIME queries (critical!)
       await invalidateAbsenceAffectedQueries(queryClient);
 
       // Different message based on type
-      if (data?.type === 'sick') {
+      if (splitMessage) {
+        toast.success(splitMessage, { duration: 10000 });
+      } else if (request?.type === 'sick') {
         toast.success('Krankmeldung wurde automatisch genehmigt');
       } else {
         toast.success('Abwesenheitsantrag wurde eingereicht');

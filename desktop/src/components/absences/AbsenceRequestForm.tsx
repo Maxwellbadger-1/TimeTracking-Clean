@@ -17,6 +17,7 @@ import {
   countWorkingDaysForUser,
   formatOvertimeHours,
 } from '../../utils';
+import { splitDateRangeByYear, findVacationShortfall, type YearDemand } from '../../utils/vacationYearSplit';
 
 interface AbsenceRequestFormProps {
   isOpen: boolean;
@@ -55,6 +56,9 @@ export function AbsenceRequestForm({ isOpen, onClose }: AbsenceRequestFormProps)
   // waere schlechter als keine.
   const [requiredDays, setRequiredDays] = useState<number | null>(null);
   const [requiredHours, setRequiredHours] = useState<number | null>(null);
+  // Benötigte Tage je Kalenderjahr — der Server teilt Urlaub am 31.12. in einen Antrag je
+  // Jahr und prüft jeden Teil gegen das Konto seines Jahres (utils/vacationYearSplit.ts).
+  const [yearDemands, setYearDemands] = useState<YearDemand[] | null>(null);
 
   // Get selected user's data for work schedule
   // Employee: Use current user from auth store (users query is disabled)
@@ -119,10 +123,18 @@ export function AbsenceRequestForm({ isOpen, onClose }: AbsenceRequestFormProps)
       // Days with 0 hours do NOT count as working days!
       const days = countWorkingDaysForUser(startDate, endDate, periods, holidayDateSet);
       setRequiredDays(days);
+
+      setYearDemands(
+        splitDateRangeByYear(startDate, endDate).map((segment) => ({
+          year: segment.year,
+          days: countWorkingDaysForUser(segment.startDate, segment.endDate, periods, holidayDateSet),
+        }))
+      );
     } else {
       // Keine Zahl behaupten, solange Perioden/Feiertage nicht sicher geladen sind.
       setRequiredDays(null);
       setRequiredHours(null);
+      setYearDemands(null);
     }
   }, [startDate, endDate, selectedUser, periods, holidayDateSet, previewLoading, previewUnavailable]);
 
@@ -155,9 +167,26 @@ export function AbsenceRequestForm({ isOpen, onClose }: AbsenceRequestFormProps)
     // Validate vacation balance
     // requiredDays === null: Vorschau noch nicht verfuegbar — keine Zahl, also keine Pruefung
     // hier (der Server berechnet und prueft ohnehin verbindlich, D2-Muster).
-    if (type === 'vacation' && requiredDays !== null && requiredDays > vacationDays) {
-      setEndDateError(`Du hast nur noch ${vacationDays} Urlaubstage verfügbar`);
-      isValid = false;
+    //
+    // Seit v1.9.2 je Kalenderjahr: Bis v1.9.1 wurden die Gesamttage mit dem Rest des laufenden
+    // Jahres verglichen. Das blockierte Urlaub über den Jahreswechsel, den der Server je Jahr
+    // aufteilt und annimmt (6 Tage Rest 2026, 28.12.–08.01. = 4 + 4 Tage), und maß einen
+    // Urlaub ganz im Folgejahr am falschen Konto. Bekannt ist hier nur der Rest des laufenden
+    // Jahres; alle anderen Jahre prüft der Server verbindlich.
+    if (type === 'vacation' && yearDemands !== null) {
+      const remainingByYear = new Map<number, number | undefined>([
+        [new Date().getFullYear(), vacationBalance ? vacationDays : undefined],
+      ]);
+      const shortfall = findVacationShortfall(yearDemands, remainingByYear);
+      if (shortfall) {
+        const spansYears = yearDemands.filter((demand) => demand.days > 0).length > 1;
+        setEndDateError(
+          spansYears
+            ? `${shortfall.year}: ${shortfall.days} Urlaubstage nötig, nur noch ${shortfall.remaining} verfügbar`
+            : `Du hast nur noch ${shortfall.remaining} Urlaubstage verfügbar`
+        );
+        isValid = false;
+      }
     }
 
     // Validate overtime compensation
@@ -328,6 +357,18 @@ export function AbsenceRequestForm({ isOpen, onClose }: AbsenceRequestFormProps)
                 <strong>Erforderlich:</strong> {requiredDays} {requiredDays === 1 ? 'Tag' : 'Tage'}
                 {type === 'overtime_comp' && ` (${requiredHours}h)`}
               </p>
+              {type === 'vacation' &&
+                yearDemands !== null &&
+                yearDemands.filter((demand) => demand.days > 0).length > 1 && (
+                  <p className="text-xs text-blue-700 dark:text-blue-300 mt-1">
+                    Urlaub über den Jahreswechsel — davon{' '}
+                    {yearDemands
+                      .filter((demand) => demand.days > 0)
+                      .map((demand) => `${demand.year}: ${demand.days} ${demand.days === 1 ? 'Tag' : 'Tage'}`)
+                      .join(' · ')}
+                    . Je Jahr wird ein eigener Antrag gestellt und vom Urlaub dieses Jahres abgezogen.
+                  </p>
+                )}
               {selectedUser?.workSchedule && (
                 <p className="text-xs text-blue-700 dark:text-blue-300 mt-1">
                   ⚠️ Tage mit 0h zählen nicht als Arbeitstage (Best Practice: Personio, DATEV, SAP)

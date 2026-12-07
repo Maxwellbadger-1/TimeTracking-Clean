@@ -1,0 +1,116 @@
+/**
+ * Prüfskript für utils/vacationYearSplit.ts (Desktop v1.9.2, Urlaub über den Jahreswechsel).
+ *
+ * Wie timeUtils.periods.test.ts als `npx tsx`-Skript mit node:assert, weil der vitest-Lauf
+ * des Desktop-Projekts an `@testing-library/react` scheitert (vorbestehend, siehe dort).
+ *
+ * Ausführung: npx tsx src/utils/vacationYearSplit.test.ts
+ */
+import assert from 'node:assert/strict';
+import { splitDateRangeByYear, findVacationShortfall } from './vacationYearSplit';
+import { countWorkingDaysForUser } from './timeUtils';
+import type { WorkTimePeriod } from '../types';
+
+let failed = 0;
+function test(name: string, fn: () => void): void {
+  try {
+    fn();
+    console.log(`✓ ${name}`);
+  } catch (error) {
+    failed += 1;
+    console.error(`✗ ${name}`);
+    console.error(error);
+  }
+}
+
+const period: WorkTimePeriod = {
+  id: 1,
+  userId: 1,
+  validFrom: '2020-01-01',
+  validTo: null,
+  weeklyHours: 40,
+  workSchedule: null,
+  note: null,
+  createdAt: '2020-01-01T00:00:00.000Z',
+  createdBy: null,
+  isFirst: true,
+  isCurrent: true,
+};
+// Feiertage wie in der Produktion (Bayern): Neujahr, Heilige Drei Könige, Weihnachten.
+const holidays: ReadonlySet<string> = new Set([
+  '2026-12-25', '2026-12-26', '2027-01-01', '2027-01-06',
+]);
+
+function demands(start: string, end: string) {
+  return splitDateRangeByYear(start, end).map((s) => ({
+    year: s.year,
+    days: countWorkingDaysForUser(s.startDate, s.endDate, [period], holidays),
+  }));
+}
+
+test('zerlegt am 31.12.', () => {
+  assert.deepEqual(splitDateRangeByYear('2026-12-28', '2027-01-08'), [
+    { year: 2026, startDate: '2026-12-28', endDate: '2026-12-31' },
+    { year: 2027, startDate: '2027-01-01', endDate: '2027-01-08' },
+  ]);
+});
+
+test('innerhalb eines Jahres genau ein Abschnitt', () => {
+  assert.deepEqual(splitDateRangeByYear('2026-06-01', '2026-06-05'), [
+    { year: 2026, startDate: '2026-06-01', endDate: '2026-06-05' },
+  ]);
+});
+
+test('ungültige Eingaben → leer', () => {
+  assert.deepEqual(splitDateRangeByYear('2027-01-08', '2026-12-28'), []);
+  assert.deepEqual(splitDateRangeByYear('', '2026-12-28'), []);
+});
+
+test('Praxisfall Benedikt: 28.12.2026–08.01.2027 = 4 + 4 Tage, Summe wie Gesamtzählung', () => {
+  const d = demands('2026-12-28', '2027-01-08');
+  assert.deepEqual(d, [{ year: 2026, days: 4 }, { year: 2027, days: 4 }]);
+  assert.equal(
+    d[0].days + d[1].days,
+    countWorkingDaysForUser('2026-12-28', '2027-01-08', [period], holidays)
+  );
+});
+
+test('6 Tage Rest 2026 reichen für 4 Tage 2026 — früher blockiert (8 > 6), jetzt erlaubt', () => {
+  const d = demands('2026-12-28', '2027-01-08');
+  assert.equal(findVacationShortfall(d, new Map([[2026, 6]])), null);
+});
+
+test('2 Tage Rest 2026 reichen nicht für 4 Tage 2026 → Fehlbetrag 2026', () => {
+  const d = demands('2026-12-28', '2027-01-08');
+  assert.deepEqual(findVacationShortfall(d, new Map([[2026, 2]])), { year: 2026, days: 4, remaining: 2 });
+});
+
+test('Urlaub ganz im Folgejahr wird nicht am Rest des laufenden Jahres gemessen', () => {
+  const d = demands('2027-01-11', '2027-01-22'); // 10 Tage
+  assert.equal(findVacationShortfall(d, new Map([[2026, 3]])), null);
+});
+
+test('innerhalb des laufenden Jahres unverändert: 5 Tage bei 3 Rest → Fehlbetrag', () => {
+  const d = demands('2026-06-01', '2026-06-05');
+  assert.deepEqual(findVacationShortfall(d, new Map([[2026, 3]])), { year: 2026, days: 5, remaining: 3 });
+});
+
+test('Rest unbekannt (Konto lädt noch) → keine Behauptung', () => {
+  const d = demands('2026-06-01', '2026-06-05');
+  assert.equal(findVacationShortfall(d, new Map([[2026, undefined]])), null);
+});
+
+test('Teil ohne Arbeitstag zählt nicht: 31.12.2061 Samstag', () => {
+  const d = splitDateRangeByYear('2061-12-31', '2062-01-06').map((s) => ({
+    year: s.year,
+    days: countWorkingDaysForUser(s.startDate, s.endDate, [period], new Set()),
+  }));
+  assert.equal(d[0].days, 0);
+  assert.equal(findVacationShortfall(d, new Map([[2061, 0]])), null);
+});
+
+if (failed > 0) {
+  console.error(`\n${failed} Test(s) fehlgeschlagen`);
+  process.exit(1);
+}
+console.log('\nAlle Tests grün');
