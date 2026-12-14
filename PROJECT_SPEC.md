@@ -967,11 +967,21 @@ erDiagram
 
 **Business Rules:**
 - `endDate` >= `startDate`
-- `daysRequired` = working days between start and end (excluding weekends, holidays)
-- Vacation requests: `daysRequired` <= remaining vacation balance
-- Cannot overlap with existing approved absences
-- Sick leave: Auto-approved (`status` = 'approved')
+- `days` = Arbeitstage nach dem an JEDEM Tag gültigen Arbeitszeitmodell (`user_work_periods`,
+  seit 14.12.2026 periodengetreu, `countAbsenceDaysForUser`): Tage mit 0 h Soll zählen nicht;
+  Feiertage zählen nicht bei vacation/overtime_comp/special, wohl aber bei sick/unpaid
+- Vacation requests: `days` <= remaining vacation balance (je Kalenderjahr, Aufteilung am 31.12.)
+- Cannot overlap with existing pending/approved absences
+- Sick leave: Auto-approved (`status` = 'approved', ohne `approvedBy`)
+- **Special leave (Sonderurlaub, `special`, seit 14.12.2026, Migration 016):** nur Administratoren
+  vergeben ihn (Route: 403 für alle anderen); entsteht sofort `approved` mit `approvedBy` =
+  vergebender Admin und `approvedAt`; `reason` = optionale Bemerkung (max. 1000 Zeichen);
+  bezahlt — jeder Tag wird mit dem Tagessoll der gültigen Periode gutgeschrieben
+  (`special_credit`, wie Urlaub), **kein** Abzug vom Urlaubskonto; der Mitarbeiter wird
+  benachrichtigt (außer der Admin trägt ihn sich selbst ein); Storno über /reject
 - Other types: Require admin approval
+- `status` lässt sich NICHT über `PUT /api/absences/:id` setzen (400), nur über approve/reject;
+  `adminNote` per PUT nur durch Admins (403 für den Eigentümer)
 
 ---
 
@@ -1421,7 +1431,9 @@ HTTP 200 OK
 
 **POST /api/absences**
 
-Create absence request.
+Create absence request. `type`: 'vacation' | 'sick' | 'overtime_comp' | 'unpaid' | 'special'.
+`userId` wirkt nur für Admins. `type: 'special'` (Sonderurlaub) nur für Admins — sonst
+HTTP 403; der Antrag entsteht sofort genehmigt.
 
 **Request:**
 ```json
@@ -1432,6 +1444,12 @@ Create absence request.
   "reason": "Personal trip"
 }
 ```
+
+**GET /api/absences** — ohne `limit` alle passenden Zeilen (mit `limit` Seiten, max. 100).
+Admin ohne `year`: alles, was am 01.01. des laufenden Jahres oder später endet, plus jeder
+offene Antrag (seit 14.12.2026). **GET /api/absences/team** — genehmigte Abwesenheiten des
+laufenden und nächsten Jahres ohne `reason`/`adminNote`; einen fremden Sonderurlaub sehen
+Nicht-Admins nur als `type: 'absent'` („Abwesend").
 
 **Response:**
 ```json

@@ -249,7 +249,9 @@ Shell environment variables OVERRIDE all .env files!
 | Restposten | Schwere | Auswirkung | Status |
 |------------|---------|------------|--------|
 | **`PUT /api/users/:id` umgeht den Perioden-Schreibweg** | 🟡 Medium | Übergangsweg aus Phase 11 | 🔒 GESCHLOSSEN (Phase 14, Plan 14-02) |
-| **Abwesenheiten: Jahresauswahl + Kalender-Obergrenze** | 🟢 Low | Ältere abgeschlossene Anträge nur im Kalender nachschlagbar; `useCalendarAbsences` schickt `limit=100` pro Jahr | ⏳ OFFEN — nächstes Desktop-Release (Serverfix 14.12.2026 siehe CHANGELOG) |
+| **Abwesenheiten: Jahresauswahl + Kalender-Obergrenze** | 🟢 Low | Ältere abgeschlossene Anträge nur im Kalender nachschlagbar; `useCalendarAbsences` schickte `limit=100` pro Jahr | ✅ im Code (14.12.2026) — wird mit dem nächsten Desktop-Release ausgeliefert |
+| **Sonderurlaub (App-Teil)** | 🟡 Medium | Server und Migration 016 sind live; die Auswahl im Formular kommt erst mit der neuen App-Version | ✅ im Code (14.12.2026) — wird mit dem nächsten Desktop-Release ausgeliefert |
+| **Vorschau App vs. Server bei Wochenendstunden** | 🟢 Low | App-Vorschau zählt Sa/So nie (bewusst, `timeUtils.periods.test.ts:113`), Server/Gutschrift zählen Wochenplan-Stunden am Wochenende. In Produktion hat keine Periode Wochenendstunden (geprüft 14.12.2026) | ⏳ Entscheidung offen, wirkt derzeit nicht |
 
 **Was:** `userService.updateUser()` spiegelte eine geänderte `weeklyHours`/`workSchedule`
 per `updateWorkPeriodValues()` in die offene Periode. Über die API ließ sich damit

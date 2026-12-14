@@ -8,6 +8,7 @@ import {
 } from './absenceService.js';
 import { getVacationTransactions } from './vacationTransactionService.js';
 import { countWorkingDaysForUser } from '../utils/workingDays.js';
+import { insertTestWorkPeriod } from '../test-support/workPeriodFixtures.js';
 
 /**
  * Urlaub über den Jahreswechsel (Dezember 2026): Aufteilung in Teilanträge je Jahr.
@@ -33,6 +34,10 @@ describe('Urlaub über den Jahreswechsel', () => {
     `).run(username, `${username}@test.local`, 'Test', 'Jahresteilung', 'hash', 'employee', 40, 25, '2020-01-01');
     const id = result.lastInsertRowid as number;
     testUserIds.push(id);
+    // Jeder echte Nutzer hat ab hireDate eine lückenlose Periodenkette (Migration 009,
+    // Anlage über userService). Seit 14.12.2026 zählt der Server Abwesenheitstage periodengetreu
+    // und verlangt sie deshalb auch hier — 40 h/Woche ohne Plan, wie die Stammdaten oben.
+    insertTestWorkPeriod(id, { validFrom: '2020-01-01', validTo: null, weeklyHours: 40, workSchedule: null });
     return id;
   }
 

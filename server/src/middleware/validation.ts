@@ -463,12 +463,24 @@ export function validateAbsenceCreate(
   const data = req.body;
 
   // Required fields
-  if (!data.type || !['vacation', 'sick', 'unpaid', 'overtime_comp'].includes(data.type)) {
+  if (!data.type || !['vacation', 'sick', 'unpaid', 'overtime_comp', 'special'].includes(data.type)) {
     res.status(400).json({
       success: false,
-      error: 'Type must be "vacation", "sick", "unpaid", or "overtime_comp"',
+      error: 'Type must be "vacation", "sick", "unpaid", "overtime_comp", or "special"',
     });
     return;
+  }
+
+  // Bemerkung/Grund ist optional; wenn vorhanden, muss es Text sein (Obergrenze gegen
+  // versehentlich eingefügte Riesentexte, die Benachrichtigungen und Exporte sprengen).
+  if (data.reason !== undefined && data.reason !== null) {
+    if (typeof data.reason !== 'string' || data.reason.length > 1000) {
+      res.status(400).json({
+        success: false,
+        error: 'Reason must be text with at most 1000 characters',
+      });
+      return;
+    }
   }
 
   if (!data.startDate?.trim()) {
@@ -557,15 +569,15 @@ export function validateAbsenceUpdate(
     }
   }
 
-  // Status validation (if provided)
+  // Status darf hier nicht gesetzt werden — er wechselt ausschließlich über die Routen
+  // /approve und /reject (mit Rollenprüfung und Buchung). Vorher wurde ein gültiger Wert
+  // durchgelassen und auch für den Eigentümer geschrieben (Selbstgenehmigung per PUT).
   if (data.status !== undefined) {
-    if (!['pending', 'approved', 'rejected'].includes(data.status)) {
-      res.status(400).json({
-        success: false,
-        error: 'Status must be "pending", "approved", or "rejected"',
-      });
-      return;
-    }
+    res.status(400).json({
+      success: false,
+      error: 'Status can only be changed via approve, reject or cancel',
+    });
+    return;
   }
 
   next();

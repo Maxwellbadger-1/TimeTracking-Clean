@@ -224,6 +224,29 @@ jobs:
             pm2 stop timetracking-server || true
             pm2 delete timetracking-server || true
 
+            # Vollstaendige Sicherung VOR jeder Migration, bei angehaltenem Server (14.12.2026).
+            # Das Backup oben entsteht per cp, waehrend der Server noch laeuft: Was nur in der
+            # WAL-Datei steht, fehlt dieser Kopie. Nach "pm2 stop" hat shutdownDatabase()
+            # (server/src/database/connection.ts) einen wal_checkpoint(TRUNCATE) gesetzt; kein
+            # Prozess haelt die Datei mehr. Kopiert wird die Datenbank und - falls doch eine
+            # WAL liegen geblieben ist - die WAL als zusammengehoeriges Paar. Scheitert die
+            # Sicherung, laufen die SQL-Migrationen (migrate:prod) nicht und der Lauf wird rot.
+            # ACHTUNG: start_server startet den bereits gebauten neuen Stand, und der Server
+            # wendet seine TS-Migrationen beim Start selbst an (server.ts -> runMigrations, je
+            # Migration transaktional). Gestartet wird trotzdem, weil ein gestoppter Server ein
+            # Ausfall waere - wer hier rot sieht, prueft zuerst die Sicherungen von oben.
+            echo "💾 Creating complete backup with server stopped..."
+            STOPPED_BACKUP="/home/ubuntu/databases/backups/production.stopped_$(date +%Y%m%d_%H%M%S).db"
+            if cp "$DATABASE_PATH" "$STOPPED_BACKUP" \
+              && { [ ! -f "${DATABASE_PATH}-wal" ] || cp "${DATABASE_PATH}-wal" "${STOPPED_BACKUP}-wal"; } \
+              && [ "$(stat -c%s "$DATABASE_PATH")" = "$(stat -c%s "$STOPPED_BACKUP")" ]; then
+              echo "✅ Backup: $STOPPED_BACKUP ($(stat -c%s "$STOPPED_BACKUP") Bytes, WAL: $([ -f "${DATABASE_PATH}-wal" ] && stat -c%s "${DATABASE_PATH}-wal" || echo keine))"
+            else
+              echo "❌ Backup with stopped server failed - SQL migrations skipped, restarting server. Check backups!"
+              start_server
+              exit 1
+            fi
+
             # Schlaegt die Migration fehl, wird der Server wieder gestartet, damit ein
             # fehlgeschlagenes Deployment keinen Ausfall erzeugt. Gestartet wird dann aber
             # auf einem Code-Stand, dessen Migration NICHT durchlief - deshalb danach

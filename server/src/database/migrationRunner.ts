@@ -173,6 +173,24 @@ function recordMigration(db: Database.Database, name: string): void {
 }
 
 /**
+ * Ist diese Datei im Migrationsordner eine Migration?
+ *
+ * Testdateien liegen neben ihren Migrationen (`008_….test.ts`) und werden mit nach `dist/`
+ * kompiliert (tsconfig: include src/**). Bis 14.12.2026 importierte der Runner sie bei JEDEM
+ * Serverstart mit — auch in Produktion. Harmlos blieb das nur, solange jede Testdatei ihre
+ * Vitest-Hooks innerhalb von describe() aufrief; ein afterAll() auf oberster Ebene wirft
+ * außerhalb von Vitest sofort ("failed to find the current suite") und hätte den Serverstart
+ * mit "Migration system error" abgebrochen (lokal reproduziert mit dem Test zu Migration 016).
+ * Testdateien und Typdeklarationen werden deshalb nie geladen.
+ */
+export function isMigrationFile(file: string): boolean {
+  if (!(file.endsWith('.ts') || file.endsWith('.js'))) return false;
+  if (file.endsWith('.d.ts')) return false;
+  if (/\.(test|spec)\.(ts|js)$/.test(file)) return false;
+  return true;
+}
+
+/**
  * Load all migration files from migrations directory
  */
 async function loadMigrations(): Promise<Migration[]> {
@@ -185,10 +203,10 @@ async function loadMigrations(): Promise<Migration[]> {
     return [];
   }
 
-  // Get all migration files (*.ts or *.js)
+  // Get all migration files (*.ts or *.js) — without tests and type declarations
   const files = fs
     .readdirSync(migrationsDir)
-    .filter((file) => file.endsWith('.ts') || file.endsWith('.js'))
+    .filter(isMigrationFile)
     .sort(); // Alphabetical order (001_name.ts, 002_name.ts, etc.)
 
   logger.info(`📁 Found ${files.length} migration files`);

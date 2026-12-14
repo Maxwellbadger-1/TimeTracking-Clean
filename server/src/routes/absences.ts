@@ -22,11 +22,29 @@ import {
   notifyAbsenceRejected,
   notifyAbsenceCancelled,
   notifyAbsenceRequested,
+  notifySpecialLeaveGranted,
 } from '../services/notificationService.js';
 import { getUserById } from '../services/userService.js';
 import { logAudit } from '../services/auditService.js';
 import logger from '../utils/logger.js';
-import type { ApiResponse, AbsenceRequest } from '../types/index.js';
+import type { ApiResponse, AbsenceRequest, TeamAbsence } from '../types/index.js';
+
+/**
+ * Macht eine Abwesenheit kollegentauglich: Grund und Admin-Notiz fallen weg, ein fremder
+ * Sonderurlaub erscheint nur als 'absent' („Abwesend", Entscheidung des Anwenders vom
+ * 14.12.2026). Vorher lieferte `/team` jedem Mitarbeiter die vollständige Zeile inklusive
+ * `reason` — beim Sonderurlaub stünde dort z. B. „Todesfall".
+ * Eigene Abwesenheiten und die Ansicht eines Admins bleiben unverändert in der Art.
+ */
+export function toTeamAbsence(absence: AbsenceRequest, viewerId: number, viewerIsAdmin: boolean): TeamAbsence {
+  const hideType = absence.type === 'special' && !viewerIsAdmin && absence.userId !== viewerId;
+  return {
+    ...absence,
+    type: hideType ? 'absent' : absence.type,
+    reason: null,
+    adminNote: null,
+  };
+}
 
 const router = Router();
 
@@ -39,9 +57,11 @@ const router = Router();
 router.get(
   '/team',
   requireAuth,
-  (_req: Request, res: Response<ApiResponse<AbsenceRequest[]>>) => {
+  (req: Request, res: Response<ApiResponse<TeamAbsence[]>>) => {
     try {
       const currentYear = new Date().getFullYear();
+      const viewerId = req.session.user!.id;
+      const viewerIsAdmin = req.session.user!.role === 'admin';
 
       // Get all approved absences for current and next year (no userId filter!).
       // Kein `limit`: der Service kappte früher jede Seite auf 100 (das alte `limit: 1000` griff nie).
@@ -59,11 +79,13 @@ router.get(
 
       // Combine results — ein jahresübergreifender Antrag (31.12.–02.01.) steht in beiden Jahren
       const seen = new Set<number>();
-      const allAbsences = [...currentYearAbsences.rows, ...nextYearAbsences.rows].filter((absence) => {
-        if (seen.has(absence.id)) return false;
-        seen.add(absence.id);
-        return true;
-      });
+      const allAbsences = [...currentYearAbsences.rows, ...nextYearAbsences.rows]
+        .filter((absence) => {
+          if (seen.has(absence.id)) return false;
+          seen.add(absence.id);
+          return true;
+        })
+        .map((absence) => toTeamAbsence(absence, viewerId, viewerIsAdmin));
 
       res.json({
         success: true,
@@ -271,6 +293,18 @@ router.post(
         finalUserId: userId,
       }, '📌 User ID determination');
 
+      // Sonderurlaub vergeben ausschließlich Administratoren (Anforderung vom 14.12.2026).
+      // Diese Prüfung ist die eigentliche Sperre — die App blendet die Art für Mitarbeiter nur
+      // zusätzlich aus. Der Service verlangt außerdem einen Genehmigenden (approvedBy).
+      const isSpecialLeave = data.type === 'special';
+      if (isSpecialLeave && !isAdmin) {
+        res.status(403).json({
+          success: false,
+          error: 'Sonderurlaub kann nur von einem Administrator vergeben werden',
+        });
+        return;
+      }
+
       // ============================================================================
       // 🔥 DEBUG POINT 3: Before createAbsenceRequest call
       // ============================================================================
@@ -291,6 +325,8 @@ router.post(
         startDate: data.startDate,
         endDate: data.endDate,
         reason: data.reason,
+        // Sonderurlaub entsteht sofort genehmigt, mit dem vergebenden Admin als Genehmigendem.
+        approvedBy: isSpecialLeave ? req.session.user!.id : undefined,
       });
       const request = createdRequests[0];
 
@@ -308,8 +344,19 @@ router.post(
       // ============================================================================
       // 🔥 DEBUG POINT 5: Notification steps
       // ============================================================================
+      // Sonderurlaub ist kein Antrag: keine „Neuer Antrag"-Meldung an die Admins, sondern eine
+      // Mitteilung an den Mitarbeiter (Entscheidung vom 14.12.2026) — außer der Admin trägt
+      // ihn sich selbst ein.
+      if (isSpecialLeave) {
+        if (userId !== req.session.user!.id) {
+          for (const part of createdRequests) {
+            notifySpecialLeaveGranted(part.userId, part.startDate, part.endDate, part.days, part.reason);
+          }
+          logger.info({ userId, requestId: request.id }, '📧 Special leave notification sent to employee');
+        }
+      }
       // Notify admins about new absence request (only if employee created it)
-      if (!isAdmin || (isAdmin && data.userId && data.userId !== req.session.user!.id)) {
+      else if (!isAdmin || (isAdmin && data.userId && data.userId !== req.session.user!.id)) {
         logger.info({ userId, requestId: request.id }, '📧 Preparing notification...');
         // CRITICAL FIX: Get ACTUAL employee's name (not admin's name!)
         const employee = getUserById(userId);
@@ -344,6 +391,8 @@ router.post(
           startDate: part.startDate,
           endDate: part.endDate,
           days: part.days,
+          // Sonderurlaub: sofort genehmigt durch den anlegenden Admin (Nachvollziehbarkeit).
+          ...(part.type === 'special' ? { status: part.status, approvedBy: part.approvedBy } : {}),
           ...(createdRequests.length > 1
             ? { splitByYear: true, originalStartDate: data.startDate, originalEndDate: data.endDate }
             : {}),
@@ -382,7 +431,10 @@ router.post(
           error.message.includes('must span') ||
           error.message.includes('Invalid') ||
           error.message.includes('Überschneidung') ||
-          error.message.includes('existieren bereits Zeiterfassungen')
+          error.message.includes('existieren bereits Zeiterfassungen') ||
+          // Vorher 500 („Failed to create absence request") statt der eigentlichen Meldung.
+          error.message.includes('Eintrittsdatum') ||
+          error.message.includes('Sonderurlaub kann nur')
         ) {
           logger.warn({ errorMessage: error.message }, '⚠️ Business logic validation error (400)');
           res.status(400).json({
@@ -445,6 +497,16 @@ router.put(
         return;
       }
 
+      // Die Admin-Notiz ist die Notiz des Administrators — der Eigentümer darf sie nicht
+      // schreiben (vorher möglich, auch auf genehmigten Anträgen).
+      if (!isAdmin && req.body?.adminNote !== undefined) {
+        res.status(403).json({
+          success: false,
+          error: 'Only administrators can set the admin note',
+        });
+        return;
+      }
+
       // Update absence request
       const request = updateAbsenceRequest(id, req.body);
 
@@ -470,7 +532,8 @@ router.put(
         if (
           error.message.includes('Cannot modify') ||
           error.message.includes('Invalid') ||
-          error.message.includes('Jahreswechsel')
+          error.message.includes('Jahreswechsel') ||
+          error.message.includes('Der Status kann nur')
         ) {
           res.status(400).json({
             success: false,
@@ -580,6 +643,9 @@ router.post(
 
       const { adminNote } = req.body;
 
+      // War der Antrag genehmigt, ist die Ablehnung ein Storno (Knopf „Stornieren" in der App).
+      const wasApproved = getAbsenceRequestById(id)?.status === 'approved';
+
       // Reject request (now async - recalculates overtime if was approved)
       const request = await rejectAbsenceRequest(
         id,
@@ -587,14 +653,25 @@ router.post(
         adminNote
       );
 
-      // Send notification
-      notifyAbsenceRejected(
-        request.userId,
-        request.type,
-        request.startDate,
-        request.endDate,
-        adminNote
-      );
+      // Send notification — beim Storno „storniert" statt „abgelehnt" (z. B. ein vom Admin
+      // vergebener Sonderurlaub wurde nie beantragt und kann nicht „abgelehnt" werden).
+      if (wasApproved) {
+        notifyAbsenceCancelled(
+          request.userId,
+          request.type,
+          request.startDate,
+          request.endDate,
+          adminNote
+        );
+      } else {
+        notifyAbsenceRejected(
+          request.userId,
+          request.type,
+          request.startDate,
+          request.endDate,
+          adminNote
+        );
+      }
 
       // Log audit
       logAudit(req.session.user!.id, 'update', 'absence_request', id, {

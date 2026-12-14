@@ -218,10 +218,18 @@ export function generateDATEVExport(startDate: string, endDate: string): string 
 
         // Add absences
         for (const absence of absences) {
-          const absenceType = absence.type === 'vacation' ? 'Urlaub'
-            : absence.type === 'sick' ? 'Krank'
-            : absence.type === 'overtime_comp' ? 'Überstundenausgleich'
-            : 'Unbezahlt';
+          // Ausdrückliche Zuordnung je Art. Vorher landete jede nicht genannte Art im letzten
+          // Zweig „Unbezahlt" — ein bezahlter Sonderurlaub wäre im DATEV-Export als unbezahlt
+          // erschienen. Eine künftige unbekannte Art erscheint jetzt mit ihrem Schlüssel statt
+          // mit einer falschen Bezeichnung.
+          const DATEV_ABSENCE_LABELS: Record<string, string> = {
+            vacation: 'Urlaub',
+            sick: 'Krank',
+            overtime_comp: 'Überstundenausgleich',
+            unpaid: 'Unbezahlt',
+            special: 'Sonderurlaub',
+          };
+          const absenceType = DATEV_ABSENCE_LABELS[absence.type] ?? absence.type;
 
           userRows.push([
             user.id.toString(),

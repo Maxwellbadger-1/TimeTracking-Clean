@@ -14,6 +14,7 @@ import {
   syncCarryoverIntoFollowingYear,
 } from './vacationTransactionService.js';
 import { createAbsenceRequest, approveAbsenceRequest } from './absenceService.js';
+import { insertTestWorkPeriod } from '../test-support/workPeriodFixtures.js';
 
 /**
  * Regressionstests für REQ-07 — Anspruch und Übertrag bei Nutzeranlage und Jahreswechsel.
@@ -60,6 +61,9 @@ describe('vacationBalanceService / yearEndRolloverService — Anspruch & Übertr
     );
     const id = result.lastInsertRowid as number;
     testUserIds.push(id);
+    // Lückenlose Periodenkette ab hireDate wie bei jedem echten Nutzer (seit 14.12.2026 zählt
+    // der Server Abwesenheitstage periodengetreu).
+    insertTestWorkPeriod(id, { validFrom: opts.hireDate, validTo: null, weeklyHours: 40, workSchedule: null });
     return id;
   }
 

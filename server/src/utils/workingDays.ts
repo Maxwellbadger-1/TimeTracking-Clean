@@ -734,3 +734,67 @@ export function countWorkingDaysForUser(
 
   return workingDays;
 }
+
+/**
+ * Zählt die Abwesenheitstage eines Zeitraums nach dem Arbeitszeitmodell, das an JEDEM
+ * einzelnen Tag gilt (Periode aus `user_work_periods`), nicht nach den Stammdaten.
+ *
+ * WARUM (14.12.2026): `countWorkingDaysForUser()` bekommt `user.weeklyHours` und
+ * `user.workSchedule` aus dem Stammdatensatz — also das HEUTE gültige Modell. Liegt ein Antrag
+ * vor einer Stundenumstellung oder überspannt er sie, zählte der Server die Tage nach dem
+ * falschen Modell, während die Stunden (`getDailyTargetHours`) und die Vorschau der App
+ * (`desktop/src/utils/timeUtils.ts`, `countWorkingDaysForUser`) längst periodengetreu rechnen.
+ * Bei Urlaub ist `days` die Zahl, die vom Urlaubskonto abgezogen wird.
+ *
+ * Regeln je Tag — wortgleich zu `countWorkingDaysForUser()`, nur mit Periode statt Stammdaten:
+ *  1. Feiertag → zählt nicht, sofern `excludeHolidays` (Urlaub, Überstundenausgleich,
+ *     Sonderurlaub). Krankheit und unbezahlter Urlaub zählen Feiertage bewusst mit.
+ *  2. Keine Periode und Tag vor `hireDate` → zählt nicht (D4-Ausnahme). Keine Periode ab
+ *     `hireDate` → `MissingWorkPeriodError` (kein stiller Rückfall, D4).
+ *  3. Periode mit Wochenplan → zählt, wenn der Wochentag dort > 0 h trägt.
+ *  4. Sonst: `weeklyHours === 0` → zählt nicht; Wochenende → zählt nicht; sonst zählt.
+ */
+export function countAbsenceDaysForUser(
+  user: TargetHoursUser,
+  fromDate: string,
+  toDate: string,
+  periods: WorkPeriodContext,
+  options: { excludeHolidays: boolean }
+): number {
+  const holidays = new Set<string>();
+  if (options.excludeHolidays) {
+    const startYear = Number(fromDate.slice(0, 4));
+    const endYear = Number(toDate.slice(0, 4));
+    for (let year = startYear; year <= endYear; year++) {
+      for (const holiday of getPublicHolidays(year)) holidays.add(holiday);
+    }
+  }
+
+  const [sy, sm, sd] = fromDate.split('-').map(Number);
+  const [ey, em, ed] = toDate.split('-').map(Number);
+  const startUTC = Date.UTC(sy, sm - 1, sd);
+  const endUTC = Date.UTC(ey, em - 1, ed);
+  const MS_PER_DAY = 24 * 60 * 60 * 1000;
+
+  let days = 0;
+  for (let time = startUTC; time <= endUTC; time += MS_PER_DAY) {
+    const dateStr = formatDateUtc(new Date(time));
+
+    if (holidays.has(dateStr)) continue;
+
+    const period = resolvePeriodForDate(user, dateStr, periods);
+    if (!period) continue;
+
+    const dayIndex = dayIndexFromDateString(dateStr);
+    if (period.workSchedule) {
+      if ((period.workSchedule[DAY_NAMES[dayIndex]] || 0) > 0) days++;
+      continue;
+    }
+
+    if (period.weeklyHours === 0) continue;
+    if (dayIndex === 0 || dayIndex === 6) continue;
+    days++;
+  }
+
+  return days;
+}

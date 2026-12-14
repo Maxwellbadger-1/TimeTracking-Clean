@@ -9,6 +9,58 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### ✨ Added — Sonderurlaub (Server 14.12.2026, App mit dem nächsten Desktop-Release)
+
+**Anforderung:** Administratoren vergeben Sonderurlaub mit optionaler Bemerkung. Bezahlt;
+gutgeschrieben wird je Tag das Soll der an diesem Tag gültigen Periode (Wochenplan oder
+Wochenstunden/5, Feiertag 0 h) — exakt wie Urlaub. Kein Abzug vom Urlaubskonto.
+
+- **Datenbank — Migration 016** (`016_add_special_absence_type.ts`): CHECK von
+  `absence_requests.type` um `'special'` erweitert (Tabellen-Neubau). Liest die echte
+  Tabellendefinition, tauscht nur die CHECK-Liste, übernimmt alle 10 Indizes wortgleich, sichert
+  den AUTOINCREMENT-Zähler (sonst Wiederverwendung gelöschter IDs → Journal-/Audit-Verweise auf
+  falsche Anträge), vergleicht vor dem DROP jede Zeile in jeder Spalte, bricht bei Abweichung,
+  Triggern oder Views ab. Transaktional. Generalprobe auf der Produktionssicherung vom
+  14.12.2026 (Quellcode und kompiliertes `dist/`): alle 21 Tabellen Zeile für Zeile identisch,
+  `integrity_check: ok`, keine FK-Verstöße.
+- **Server:** `type: 'special'` nur für Admins (403 sonst); entsteht sofort genehmigt mit
+  `approvedBy`/`approvedAt`; Mitarbeiter bekommt „Sonderurlaub eingetragen" (nicht bei
+  Selbsteintrag); Admins keine „Neuer Antrag"-Meldung; Audit mit Status und Genehmigendem.
+  Überstundenrechnung unverändert — sie kannte `special`/`special_credit` bereits.
+- **Teamkalender (`/api/absences/team`):** liefert Kollegen keine `reason`/`adminNote` mehr
+  (vorher die ganze Zeile); fremder Sonderurlaub erscheint nur als `'absent'` („Abwesend").
+- **App:** Art „Sonderurlaub (bezahlt)" nur für Admins, Feld „Bemerkung (optional)", Vorschau der
+  Gutschrift; eigene Farbe/Symbol in allen Kalendern und Legenden; Filter; Listeneintrag
+  „Vergeben von … am …"; Berichte → Abwesenheiten mit eigener Zeile; DATEV-Bezeichnung.
+
+### 🐛 Fixed — mitbehoben (14.12.2026)
+
+1. **Selbstgenehmigung per PUT:** `PUT /api/absences/:id` schrieb einen mitgeschickten
+   `status` ungeprüft, auch für den Eigentümer. Jetzt 400; Status nur über approve/reject.
+   `adminNote` per PUT nur noch durch Admins.
+2. **DATEV-Export:** jede nicht genannte Art landete als „Unbezahlt" — jetzt feste Zuordnung.
+3. **Wochenkalender:** Unbekannte Arten bekamen die Farbe von „unbezahlt" — jetzt neutral.
+4. **Tageszählung periodengetreu:** `days` kam aus den Stammdaten (heutiges Modell) statt aus
+   der am Tag gültigen Periode (`countAbsenceDaysForUser`, neu). Betrifft nur neue/geänderte
+   Anträge; gespeicherte Werte bleiben. Alle 20 Produktionsnutzer haben eine lückenlose Kette.
+5. **Migrationsrunner lud Testdateien** (`*.test.js` liegen in `dist/`) bei jedem
+   Produktionsstart; ein Hook auf oberster Ebene hätte den Start abgebrochen (lokal
+   reproduziert). Jetzt `isMigrationFile()`.
+6. **Deployment:** zusätzliche Sicherung nach `pm2 stop` (Datenbank + ggf. WAL); das bisherige
+   Backup entsteht bei laufendem Server und enthält WAL-Inhalte nicht.
+7. **Storno-Meldung:** Ablehnung eines genehmigten Antrags meldet jetzt „storniert" statt „abgelehnt".
+8. **Abwesenheitsseite (App):** Jahresauswahl („Aktuell & kommend" / Jahre); „Ausstehend" zählt
+   immer alle Jahre, mit Hinweis auf offene Anträge außerhalb der Auswahl; Kalender ohne
+   `limit=100`; Hook-Reihenfolge, Debug-Ausgaben und `any` bereinigt.
+9. **Fehlermeldungen:** „vor Eintrittsdatum" kam als 500 statt als 400 mit Text.
+
+**Nachweis:** 31 neue Tests (Migration 016: 10, Sonderurlaub über HTTP: 17, Tageszählung: 4 —
+plus 2 angepasste Fixtures ohne Periode); Server-Suite 682 grün / 5 rot — dieselben 5 wie
+vorher. Desktop: `tsc`, `lint` (geänderte Dateien), `check:rules`, 56 Vitest- und 3
+node:test-Dateien grün. Ende-zu-Ende lokal (API + Oberfläche per Playwright): Wochenplan
+Mo 4/Di 4/Do 4 → 3 Tage, 12 h, Saldo −52 → −40 h, Urlaubskonto unverändert, DATEV
+„Sonderurlaub", Storno stellt −52 h wieder her; keine Konsolenfehler.
+
 ### 🐛 Fixed — Abwesenheitsanträge fürs Folgejahr für den Admin unsichtbar (14.12.2026)
 
 **Fehlerbild:** Urlaubsanträge für 2027 (im Dezember 2026 gestellt) erschienen unter

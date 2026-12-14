@@ -431,7 +431,8 @@ export function createTimeEntry(data: TimeEntryCreateInput): TimeEntry {
       vacation: 'Urlaub',
       sick: 'Krankmeldung',
       overtime_comp: 'Überstundenausgleich',
-      unpaid: 'Unbezahlter Urlaub'
+      unpaid: 'Unbezahlter Urlaub',
+      special: 'Sonderurlaub'
     };
     const typeLabel = typeLabels[absence.type] || absence.type;
 
@@ -586,7 +587,8 @@ export function updateTimeEntry(
       vacation: 'Urlaub',
       sick: 'Krankmeldung',
       overtime_comp: 'Überstundenausgleich',
-      unpaid: 'Unbezahlter Urlaub'
+      unpaid: 'Unbezahlter Urlaub',
+      special: 'Sonderurlaub'
     };
     const typeLabel = typeLabels[absence.type] || absence.type;
     logger.error({ absence }, '❌ ABSENCE CONFLICT DETECTED');

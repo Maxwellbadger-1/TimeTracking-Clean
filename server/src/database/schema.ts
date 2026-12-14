@@ -186,7 +186,7 @@ export function initializeDatabase(db: Database.Database): void {
     CREATE TABLE IF NOT EXISTS absence_requests (
       id INTEGER PRIMARY KEY AUTOINCREMENT,
       userId INTEGER NOT NULL,
-      type TEXT NOT NULL CHECK(type IN ('vacation', 'sick', 'unpaid', 'overtime_comp')),
+      type TEXT NOT NULL CHECK(type IN ('vacation', 'sick', 'unpaid', 'overtime_comp', 'special')),
       startDate TEXT NOT NULL,
       endDate TEXT NOT NULL,
       days REAL NOT NULL,

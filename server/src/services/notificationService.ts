@@ -167,20 +167,57 @@ export function getUnreadNotificationCount(userId: number): number {
  * Notification helpers for specific events
  */
 
+/**
+ * Bezeichnung der Abwesenheitsart in Benachrichtigungen. Eine Quelle statt vier gleicher
+ * Ketten. Unbekannte Arten (und bisher auch 'unpaid') heißen wie zuvor „Abwesenheit" —
+ * insbesondere fällt keine Art still auf „Unbezahlt" zurück.
+ */
+function absenceTypeLabel(absenceType: string): string {
+  switch (absenceType) {
+    case 'vacation': return 'Urlaub';
+    case 'sick': return 'Krankmeldung';
+    case 'overtime_comp': return 'Überstundenausgleich';
+    case 'special': return 'Sonderurlaub';
+    default: return 'Abwesenheit';
+  }
+}
+
+/** YYYY-MM-DD → DD.MM.YYYY (reine Zeichenkettenumformung, keine Zeitzone im Spiel). */
+function formatGermanDateString(date: string): string {
+  const [year, month, day] = date.split('-');
+  return `${day}.${month}.${year}`;
+}
+
+/**
+ * Sonderurlaub wurde vom Administrator vergeben (Entscheidung vom 14.12.2026: der
+ * Mitarbeiter wird benachrichtigt). Typ 'absence_approved' — der Sonderurlaub ist genehmigt,
+ * die App behandelt die Meldung damit wie jede andere Genehmigung.
+ */
+export function notifySpecialLeaveGranted(
+  userId: number,
+  startDate: string,
+  endDate: string,
+  days: number,
+  reason?: string | null
+): void {
+  const zeitraum = startDate === endDate
+    ? `am ${formatGermanDateString(startDate)}`
+    : `vom ${formatGermanDateString(startDate)} bis ${formatGermanDateString(endDate)}`;
+  let message = `Dir wurde Sonderurlaub ${zeitraum} eingetragen (${days} ${days === 1 ? 'Tag' : 'Tage'}). ` +
+    'Er wird wie Arbeitszeit gutgeschrieben und nicht vom Urlaub abgezogen.';
+  if (reason) {
+    message += ` Bemerkung: ${reason}`;
+  }
+  createNotification(userId, 'absence_approved', 'Sonderurlaub eingetragen', message);
+}
+
 export function notifyAbsenceApproved(
   userId: number,
   absenceType: string,
   startDate: string,
   endDate: string
 ): void {
-  const typeLabel =
-    absenceType === 'vacation'
-      ? 'Urlaub'
-      : absenceType === 'sick'
-      ? 'Krankmeldung'
-      : absenceType === 'overtime_comp'
-      ? 'Überstundenausgleich'
-      : 'Abwesenheit';
+  const typeLabel = absenceTypeLabel(absenceType);
 
   createNotification(
     userId,
@@ -197,14 +234,7 @@ export function notifyAbsenceRejected(
   endDate: string,
   reason?: string
 ): void {
-  const typeLabel =
-    absenceType === 'vacation'
-      ? 'Urlaub'
-      : absenceType === 'sick'
-      ? 'Krankmeldung'
-      : absenceType === 'overtime_comp'
-      ? 'Überstundenausgleich'
-      : 'Abwesenheit';
+  const typeLabel = absenceTypeLabel(absenceType);
 
   let message = `Ihr ${typeLabel} vom ${startDate} bis ${endDate} wurde abgelehnt.`;
   if (reason) {
@@ -221,14 +251,7 @@ export function notifyAbsenceCancelled(
   endDate: string,
   reason?: string
 ): void {
-  const typeLabel =
-    absenceType === 'vacation'
-      ? 'Urlaub'
-      : absenceType === 'sick'
-      ? 'Krankmeldung'
-      : absenceType === 'overtime_comp'
-      ? 'Überstundenausgleich'
-      : 'Abwesenheit';
+  const typeLabel = absenceTypeLabel(absenceType);
 
   let message = `Ihr genehmigter ${typeLabel} vom ${startDate} bis ${endDate} wurde vom Administrator storniert.`;
   if (reason) {
@@ -258,14 +281,7 @@ export function notifyAbsenceRequested(
   endDate: string,
   days: number
 ): void {
-  const typeLabel =
-    absenceType === 'vacation'
-      ? 'Urlaub'
-      : absenceType === 'sick'
-      ? 'Krankmeldung'
-      : absenceType === 'overtime_comp'
-      ? 'Überstundenausgleich'
-      : 'Abwesenheit';
+  const typeLabel = absenceTypeLabel(absenceType);
 
   // Get all admin users
   const admins = db
@@ -538,6 +554,7 @@ export function notifyTimeEntriesDeletedDueToAbsence(
     sick: 'Krankmeldung',
     overtime_comp: 'Überstundenausgleich',
     unpaid: 'Unbezahlter Urlaub',
+    special: 'Sonderurlaub',
   };
   const typeLabel = typeLabels[absenceType] || absenceType;
 

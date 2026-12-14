@@ -165,10 +165,13 @@ export interface TimeEntry {
 }
 
 // Absence Request Types
+/** 'special' = Sonderurlaub: bezahlt, nur von Admins vergeben, mindert den Urlaubsanspruch nicht. */
+export type AbsenceType = 'vacation' | 'sick' | 'unpaid' | 'overtime_comp' | 'special';
+
 export interface AbsenceRequest {
   id: number;
   userId: number;
-  type: 'vacation' | 'sick' | 'unpaid' | 'overtime_comp';
+  type: AbsenceType;
   startDate: string;
   endDate: string;
   days: number;
@@ -180,6 +183,17 @@ export interface AbsenceRequest {
   approvedAt: string | null;
   createdAt: string;
 }
+
+/**
+ * Abwesenheit, wie `GET /api/absences/team` sie an Kollegen ausliefert: ohne Grund und
+ * Admin-Notiz, und ein fremder Sonderurlaub nur neutral als `'absent'` („Abwesend").
+ * Grund (z. B. „Todesfall") und Art des Sonderurlaubs gehen Kollegen nichts an.
+ */
+export type TeamAbsence = Omit<AbsenceRequest, 'type' | 'reason' | 'adminNote'> & {
+  type: AbsenceType | 'absent';
+  reason: null;
+  adminNote: null;
+};
 
 // Department Types
 export interface Department {

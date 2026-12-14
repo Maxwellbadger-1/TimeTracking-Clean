@@ -1942,6 +1942,21 @@ npm run migrate:prod
 > nachweislich intakte Datenbanken "VALIDATION FAILED". Den Schema-Schutz leistet der
 > blockierende `migrate:prod`-Schritt im Deployment.
 
+**Tabellen-Neubau (CHECK ändern) — Muster seit Migration 016 (14.12.2026):** SQLite kann
+Constraints nicht ändern, die Tabelle wird neu gebaut. Pflicht dabei: die CREATE-Anweisung aus
+`sqlite_master` lesen und nur den erwarteten Teil austauschen (Abbruch bei Abweichung); alle
+Indizes samt SQL sichern und wortgleich neu anlegen; vor dem DROP jede Zeile in jeder Spalte
+vergleichen (EXCEPT in beide Richtungen); den `sqlite_sequence`-Zähler bei AUTOINCREMENT
+erhalten (sonst bekommen neue Zeilen alte, gelöschte IDs — und `referenceId`/`entityId` in
+Journal, Benachrichtigungen und Audit zeigen auf den falschen Datensatz); bei Triggern/Views
+abbrechen. Generalprobe immer auf einer Kopie der Produktionssicherung (`npm run migrate:copy`)
+und zusätzlich mit dem kompilierten `dist/`.
+
+**Testdateien im Migrationsordner:** Der Runner lädt nur Dateien, für die
+`isMigrationFile()` (`migrationRunner.ts`) gilt — keine `*.test.*`, keine `.d.ts`. Bis
+14.12.2026 importierte er auch die mitkompilierten Tests beim Produktionsstart; ein
+`afterAll()` auf oberster Ebene hätte den Serverstart abgebrochen.
+
 **Key Principles:**
 - ✅ Migrations MUST be idempotent
 - ✅ Errors MUST NOT be silently ignored

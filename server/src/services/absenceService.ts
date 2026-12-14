@@ -1,9 +1,9 @@
 import { db } from '../database/connection.js';
 import type { AbsenceRequest, UserPublic } from '../types/index.js';
 import logger from '../utils/logger.js';
-import { countWorkingDaysBetween, countWorkingDaysForUser, getDailyTargetHours, getDayName, calculateAbsenceHoursWithWorkSchedule } from '../utils/workingDays.js';
+import { countWorkingDaysBetween, countAbsenceDaysForUser, getDailyTargetHours, getDayName, calculateAbsenceHoursWithWorkSchedule } from '../utils/workingDays.js';
 import { validateDateString } from '../utils/validation.js';
-import { getUserById } from './userService.js';
+import { getUserById, getUserByIdIncludingDeleted } from './userService.js';
 // CR-01 (Phase 14.1): `getAvailableOvertimeBalance` = Saldo abzueglich der bereits fuer
 // genehmigte Ausgleichstage verplanten Stunden. Nur die PRUEFUNG benutzt diese Groesse;
 // `getOvertimeBalance` bleibt fuer alle Anzeigewerte unveraendert im Einsatz.
@@ -48,17 +48,54 @@ import { updateMonthlyOvertime, updateAllOvertimeLevels } from './overtimeServic
 
 interface AbsenceRequestCreateInput {
   userId: number;
-  type: 'vacation' | 'sick' | 'unpaid' | 'overtime_comp';
+  type: 'vacation' | 'sick' | 'unpaid' | 'overtime_comp' | 'special';
   startDate: string;
   endDate: string;
   reason?: string;
+  /**
+   * Nur für `type === 'special'` (Sonderurlaub) und dort Pflicht: der Administrator, der den
+   * Sonderurlaub vergibt. Sonderurlaub wird nicht beantragt, sondern vergeben — er entsteht
+   * sofort als genehmigt, mit diesem Admin als Genehmigendem (`approvedBy`/`approvedAt`).
+   * Die Berechtigung (nur Admins) prüft die Route; dieser Service lehnt Sonderurlaub ohne
+   * Genehmigenden zusätzlich ab, damit kein zweiter Aufrufer die Sperre umgehen kann.
+   */
+  approvedBy?: number;
+}
+
+/**
+ * Abwesenheitsarten, deren Tage Feiertage NICHT mitzählen (Urlaubsregel). Krankheit und
+ * unbezahlter Urlaub zählen Feiertage bewusst mit (siehe createAbsenceRequest).
+ */
+const HOLIDAY_EXCLUDING_TYPES: ReadonlySet<string> = new Set(['vacation', 'overtime_comp', 'special']);
+
+/** Deutsche Bezeichnung je Abwesenheitsart — für Fehler- und Hinweistexte dieses Services. */
+const ABSENCE_TYPE_LABELS: Record<string, string> = {
+  vacation: 'Urlaub',
+  sick: 'Krankmeldung',
+  overtime_comp: 'Überstundenausgleich',
+  unpaid: 'Unbezahlter Urlaub',
+  special: 'Sonderurlaub',
+};
+
+/**
+ * Tage eines Abwesenheitszeitraums nach dem an jedem Tag gültigen Arbeitszeitmodell
+ * (`countAbsenceDaysForUser`, periodengetreu). Eine Stelle für Anlegen, Aufteilen und Ändern.
+ */
+function countDaysForAbsence(
+  user: UserPublic,
+  type: string,
+  startDate: string,
+  endDate: string
+): number {
+  return countAbsenceDaysForUser(user, startDate, endDate, createWorkPeriodContext(), {
+    excludeHolidays: HOLIDAY_EXCLUDING_TYPES.has(type),
+  });
 }
 
 interface AbsenceRequestUpdateInput {
   startDate?: string;
   endDate?: string;
   reason?: string;
-  status?: 'pending' | 'approved' | 'rejected';
   adminNote?: string;
 }
 
@@ -466,8 +503,8 @@ export function createAbsenceRequest(
     // 🔥 SERVICE DEBUG POINT 2: User lookup
     // ============================================================================
     logger.info({ userId: data.userId }, '🔍 Looking up user in database...');
-    const user = db.prepare('SELECT hireDate, weeklyHours, workSchedule FROM users WHERE id = ?').get(data.userId) as
-      { hireDate: string; weeklyHours: number; workSchedule: string | null } | undefined;
+    // Wie zuvor ohne deletedAt-Filter (die frühere Abfrage las users direkt per id).
+    const user = getUserByIdIncludingDeleted(data.userId);
 
     if (!user) {
       logger.error({ userId: data.userId }, '❌ User not found in database');
@@ -494,9 +531,11 @@ export function createAbsenceRequest(
     }
     logger.info('✅ Hire date constraint passed');
 
-    // Parse workSchedule from JSON
-    const workSchedule = user.workSchedule ? JSON.parse(user.workSchedule) : null;
-    logger.info({ workSchedule }, '📊 Parsed workSchedule');
+    // Sonderurlaub wird ausschließlich von einem Administrator vergeben (Route prüft die Rolle).
+    // Ohne Genehmigenden entstünde ein genehmigter Sonderurlaub ohne Verantwortlichen.
+    if (data.type === 'special' && !data.approvedBy) {
+      throw new Error('Sonderurlaub kann nur von einem Administrator vergeben werden');
+    }
 
     // ============================================================================
     // 🔥 SERVICE DEBUG POINT 4: Date validation
@@ -512,22 +551,11 @@ export function createAbsenceRequest(
     // ============================================================================
     // 🔥 SERVICE DEBUG POINT 5: Day calculation
     // ============================================================================
-    let days: number;
-
-    if (data.type === 'vacation' || data.type === 'overtime_comp') {
-      logger.info('📊 Calculating VACATION/OVERTIME days (WorkSchedule-aware, excludes 0h days + weekends + holidays)...');
-      // Vacation & Overtime: Exclude holidays
-      days = countWorkingDaysForUser(data.startDate, data.endDate, workSchedule, user.weeklyHours, db);
-      logger.info({ workSchedule, weeklyHours: user.weeklyHours, days, type: data.type }, '📊 WorkSchedule-aware days (with holiday exclusion)');
-    } else {
-      logger.info('📊 Calculating SICK/UNPAID days (WorkSchedule-aware, excludes 0h days + weekends, INCLUDES holidays)...');
-      // Sick & Unpaid: Include holidays (user can be sick/absent on holidays) — holidays are NOT excluded.
-      // The 'undefined' db parameter means countWorkingDaysForUser will NOT query the holidays table,
-      // so holidays count as working days for sick/unpaid (consistent with HR practice: you can be sick on a holiday).
-      // Note: 0h-workSchedule days (e.g. Wed=0h) are still excluded because countWorkingDaysForUser respects workSchedule.
-      days = countWorkingDaysForUser(data.startDate, data.endDate, workSchedule, user.weeklyHours, undefined); // undefined = no holiday exclusion
-      logger.info({ workSchedule, weeklyHours: user.weeklyHours, days, type: data.type }, '📊 WorkSchedule-aware days (without holiday exclusion)');
-    }
+    // Vacation, overtime_comp & special: holidays excluded. Sick & unpaid: holidays included
+    // (you can be sick/absent on a holiday). 0h days of the work schedule never count.
+    // Periodengetreu: das an jedem Tag gültige Arbeitszeitmodell, nicht die Stammdaten.
+    const days = countDaysForAbsence(user, data.type, data.startDate, data.endDate);
+    logger.info({ days, type: data.type, excludeHolidays: HOLIDAY_EXCLUDING_TYPES.has(data.type) }, '📊 Period-aware absence days');
 
     logger.info({ days }, '📊 CALCULATED DAYS');
 
@@ -544,13 +572,7 @@ export function createAbsenceRequest(
     const overlappingAbsence = checkOverlappingAbsence(data.userId, data.startDate, data.endDate);
     logger.info({ hasOverlap: !!overlappingAbsence, overlappingAbsence }, '📊 Overlapping absence check result');
     if (overlappingAbsence) {
-      const typeLabels: Record<string, string> = {
-        vacation: 'Urlaub',
-        sick: 'Krankmeldung',
-        overtime_comp: 'Überstundenausgleich',
-        unpaid: 'Unbezahlter Urlaub'
-      };
-      const typeLabel = typeLabels[overlappingAbsence.type] || overlappingAbsence.type;
+      const typeLabel = ABSENCE_TYPE_LABELS[overlappingAbsence.type] || overlappingAbsence.type;
       const statusLabel = overlappingAbsence.status === 'approved' ? 'genehmigter' : 'beantragter';
       const errorMsg = `Überschneidung mit ${statusLabel} ${typeLabel} (${overlappingAbsence.startDate} - ${overlappingAbsence.endDate}). Bitte anderen Zeitraum wählen.`;
       logger.error({ errorMsg, overlappingAbsence }, '❌ Overlap detected');
@@ -632,19 +654,23 @@ export function createAbsenceRequest(
       logger.info('✅ Sufficient overtime hours');
     }
 
-    // Set initial status: sick leave is auto-approved, others are pending
-    const status = data.type === 'sick' ? 'approved' : 'pending';
+    // Set initial status: sick leave is auto-approved, special leave is granted (approved) by
+    // the admin who creates it, all others are pending.
+    const status = data.type === 'sick' || data.type === 'special' ? 'approved' : 'pending';
+    // Sonderurlaub trägt seinen Genehmigenden sofort; Krankmeldungen bleiben wie bisher ohne
+    // (Festlegung vom 25.08.2026, siehe Auto-Genehmigungsblock unten).
+    const approvedBy = data.type === 'special' ? data.approvedBy ?? null : null;
     logger.info({ type: data.type, status }, '📌 Determined initial status');
 
     // ============================================================================
     // 🔥 SERVICE DEBUG POINT 10: Database INSERT
     // ============================================================================
     const query = `
-    INSERT INTO absence_requests (userId, type, startDate, endDate, days, status, reason)
-    VALUES (?, ?, ?, ?, ?, ?, ?)
+    INSERT INTO absence_requests (userId, type, startDate, endDate, days, status, reason, approvedBy, approvedAt)
+    VALUES (?, ?, ?, ?, ?, ?, ?, ?, CASE WHEN ? IS NOT NULL THEN datetime('now') ELSE NULL END)
   `;
 
-    const params = [data.userId, data.type, data.startDate, data.endDate, days, status, data.reason || null];
+    const params = [data.userId, data.type, data.startDate, data.endDate, days, status, data.reason || null, approvedBy, approvedBy];
     logger.info('💾 Executing INSERT query...');
     logger.info({ query, params }, '📝 SQL details');
 
@@ -655,13 +681,14 @@ export function createAbsenceRequest(
       changes: result.changes,
     }, '✅ INSERT successful');
 
-    // If auto-approved (sick), update balances immediately
+    // If auto-approved (sick) or granted (special), update balances immediately
     if (status === 'approved') {
-      logger.info({ requestId: result.lastInsertRowid }, '⚙️ Updating balances after auto-approval (sick leave)...');
-      // actorId = null: System-Automatismus (Auto-Genehmigung bei Krankmeldung). Betrifft
-      // ohnehin nur type='sick', das Urlaubskonto wird hier nie gebucht (siehe
-      // updateBalancesAfterApproval: nur type='vacation' erzeugt eine Journalbuchung).
-      updateBalancesAfterApproval(result.lastInsertRowid as number, null);
+      logger.info({ requestId: result.lastInsertRowid }, '⚙️ Updating balances after auto-approval (sick/special leave)...');
+      // actorId: null bei der Krankmeldung (System-Automatismus), der vergebende Admin beim
+      // Sonderurlaub. Das Urlaubskonto wird hier für keine der beiden Arten gebucht (siehe
+      // updateBalancesAfterApproval: nur type='vacation' erzeugt eine Journalbuchung) —
+      // Sonderurlaub mindert den Urlaubsanspruch ausdrücklich nicht.
+      updateBalancesAfterApproval(result.lastInsertRowid as number, approvedBy);
 
       // BL-05 (Phase 14.1, D-05) — CRITICAL: Update overtime calculations for all affected months
       // Dieser Block erzeugt die `sick_credit`-Buchungen im Journal und zieht
@@ -839,20 +866,15 @@ export function createAbsenceRequestSplitByYear(
     throw new Error(validation.error);
   }
 
-  const user = db
-    .prepare('SELECT weeklyHours, workSchedule FROM users WHERE id = ?')
-    .get(data.userId) as { weeklyHours: number; workSchedule: string | null } | undefined;
+  const user = getUserByIdIncludingDeleted(data.userId);
 
   if (!user) {
     throw new Error('User not found');
   }
 
-  const workSchedule = user.workSchedule ? JSON.parse(user.workSchedule) : null;
-
-  // Gleiche Zählung wie createAbsenceRequest für Urlaub (Arbeitszeitmodell + Feiertage).
+  // Gleiche Zählung wie createAbsenceRequest für Urlaub (periodengetreu + Feiertage).
   const segments = splitPeriodByYear(data.startDate, data.endDate).filter(
-    (segment) =>
-      countWorkingDaysForUser(segment.startDate, segment.endDate, workSchedule, user.weeklyHours, db) > 0
+    (segment) => countDaysForAbsence(user, data.type, segment.startDate, segment.endDate) > 0
   );
 
   if (segments.length === 0) {
@@ -899,6 +921,15 @@ export function updateAbsenceRequest(
     throw new Error('Absence request not found');
   }
 
+  // Der Status wechselt ausschließlich über Genehmigen/Ablehnen/Stornieren (eigene Routen mit
+  // Rollenprüfung, Urlaubs- und Überstundenbuchung). Vorher schrieb dieser Weg einen
+  // mitgeschickten `status` ungeprüft — auch für den Eigentümer: Ein Mitarbeiter konnte den
+  // eigenen Antrag per PUT auf 'approved' setzen, ohne Genehmigung und ohne Urlaubsabzug.
+  // Laufzeitprüfung statt nur Typ, weil der Aufrufer `req.body` (unknown) durchreicht.
+  if ((data as Record<string, unknown>).status !== undefined) {
+    throw new Error('Der Status kann nur über Genehmigen, Ablehnen oder Stornieren geändert werden');
+  }
+
   // Cannot modify approved/rejected requests (except admin note)
   if (
     existing.status !== 'pending' &&
@@ -929,19 +960,13 @@ export function updateAbsenceRequest(
       );
     }
 
-    // FIX (Bug #1): Use workSchedule-aware calculation (same as createAbsenceRequest)
-    // Load user to get workSchedule for consistent day counting across create/update
-    const user = getUserById(existing.userId);
-    const workSchedule = user?.workSchedule ?? null;
-    const weeklyHours = user?.weeklyHours ?? 40;
-
-    if (existing.type === 'vacation' || existing.type === 'overtime_comp') {
-      // Vacation & Overtime: Exclude holidays, respect workSchedule
-      days = countWorkingDaysForUser(startDate, endDate, workSchedule, weeklyHours, db);
-    } else {
-      // Sick & Unpaid: Include holidays, respect workSchedule
-      days = countWorkingDaysForUser(startDate, endDate, workSchedule, weeklyHours, undefined);
+    // Same period-aware counting as createAbsenceRequest (one helper for create/split/update).
+    // Vorher fiel ein fehlender Nutzer hier still auf 40 h/Woche ohne Wochenplan zurück.
+    const user = getUserByIdIncludingDeleted(existing.userId);
+    if (!user) {
+      throw new Error('User not found');
     }
+    days = countDaysForAbsence(user, existing.type, startDate, endDate);
   }
 
   // Build update query
@@ -959,10 +984,6 @@ export function updateAbsenceRequest(
   if (data.reason !== undefined) {
     fields.push('reason = ?');
     values.push(data.reason || null);
-  }
-  if (data.status !== undefined) {
-    fields.push('status = ?');
-    values.push(data.status);
   }
   if (data.adminNote !== undefined) {
     fields.push('adminNote = ?');
