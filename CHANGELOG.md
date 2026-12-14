@@ -9,7 +9,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
-### ✨ Added — Sonderurlaub (Server 14.12.2026, App mit dem nächsten Desktop-Release)
+### ✨ Added — Sonderurlaub (Server 14.12.2026, App mit v1.9.5)
 
 **Anforderung:** Administratoren vergeben Sonderurlaub mit optionaler Bemerkung. Bezahlt;
 gutgeschrieben wird je Tag das Soll der an diesem Tag gültigen Periode (Wochenplan oder
@@ -79,8 +79,8 @@ und Benachrichtigungen zeigten sie, weil der Kalender das Jahr ausdrücklich mit
    auf 100 pro Jahr. Jetzt ohne Kappung; ein jahresübergreifender Antrag kommt nur noch einmal.
 
 Reine Leseänderung — keine Migration, kein Schreibzugriff. Wirkt ohne neue Desktop-Version.
-**Noch offen (nächstes Desktop-Release):** `useCalendarAbsences` schickt weiter `limit=100`
-pro Jahr; Jahresauswahl auf der Abwesenheitsseite.
+**Desktop-Nachzug:** Kalender ohne `limit=100` und Jahresauswahl auf der Abwesenheitsseite
+sind mit v1.9.5 ausgeliefert.
 
 **Nachweis:** 12 neue Tests (`absenceListDefaults.test.ts`); Suite 651 grün / 5 rot —
 dieselben 5 wie ohne die Änderung (auf dem unveränderten Stand gegengeprüft).
@@ -416,6 +416,31 @@ Nächte (inklusive des 03:15-Laufs im Serverprozess) ist Gegenstand von Plan 09.
   Server, der noch initialisierte — `curl` scheiterte mit Exitcode 7. Eigene Nachprüfung
   (19:29:55 UTC) und unabhängige Prüfung durch den Orchestrator (19:31:48 UTC) bestätigen HTTP
   200. Siehe `deferred-items.md`, Plan 09.1-07, Befund 4.
+
+---
+
+## [1.9.5] - 2026-12-14
+
+App-Teil zu Sonderurlaub und zur Abwesenheitsliste. Die Serverseite ist seit `81a3de0` live
+(Details oben unter [Unreleased]). Keine Datenänderung durch das Release.
+
+### ✨ Added
+- **Sonderurlaub vergeben** (nur Admins): Art „Sonderurlaub (bezahlt)" im Abwesenheitsformular,
+  Feld „Bemerkung (optional)", Vorschau der Gutschrift, Knopf „Sonderurlaub eintragen".
+- **Anzeige:** eigene Farbe und Symbol in allen Kalenderansichten und Legenden, Typfilter,
+  Listeneintrag „Vergeben von … am … · bezahlt, kein Abzug vom Urlaubskonto", eigene Zeile in
+  Berichte → Abwesenheiten. Kollegen sehen fremden Sonderurlaub neutral als „Abwesend".
+- **Jahresauswahl auf der Abwesenheitsseite:** Admin „Aktuell & kommend", Mitarbeiter
+  „Alle Jahre", dazu jedes Jahr einzeln. „Ausstehend" zählt immer alle Jahre; liegen offene
+  Anträge außerhalb der Auswahl, erscheint ein Hinweis mit Sprung dorthin.
+
+### 🐛 Fixed
+- **Kalender:** `useCalendarAbsences` fragte pro Jahr mit `limit=100` an — jetzt ohne Obergrenze.
+- **Wochenansicht:** unbekannte Arten bekamen die Farbe von „unbezahlt" — jetzt neutral.
+- Debug-Ausgaben, `any` und eine fehlerhafte Hook-Reihenfolge auf der Abwesenheitsseite entfernt.
+
+**Hinweis:** Clients bis v1.9.4 zeigen fremden Sonderurlaub („absent") mit Rückfallfarbe —
+Sonderurlaub deshalb erst vergeben, wenn die Kollegen aktualisiert haben (Auto-Update).
 
 ---
 

@@ -1,9 +1,8 @@
 # Project Status Dashboard
 
 **Last Updated:** 2026-12-14
-**Version:** v1.9.4 (Desktop released 2026-12-07) · Server auf `81a3de0` (deployed 2026-12-14
-10:13, Sonderurlaub + Migration 016 live, siehe CHANGELOG; App-Teil wartet auf das nächste
-Desktop-Release) · davor `65e3518` (deployed 2026-12-14,
+**Version:** v1.9.5 (Desktop released 2026-12-14, Sonderurlaub + Jahresauswahl) · Server auf
+`81a3de0` (deployed 2026-12-14 10:13, Sonderurlaub + Migration 016 live, siehe CHANGELOG) · davor `65e3518` (deployed 2026-12-14,
 Abwesenheitsanträge fürs Folgejahr für den Admin sichtbar; davor `7e7c97b` vom 2026-12-07:
 Jahreswechsel-Härtung, Urlaub über den Jahreswechsel, Übertrag 1:1 inkl. Minus)
 **Status:** 🟢 Healthy - 2-Tier Workflow Operational
@@ -251,8 +250,8 @@ Shell environment variables OVERRIDE all .env files!
 | Restposten | Schwere | Auswirkung | Status |
 |------------|---------|------------|--------|
 | **`PUT /api/users/:id` umgeht den Perioden-Schreibweg** | 🟡 Medium | Übergangsweg aus Phase 11 | 🔒 GESCHLOSSEN (Phase 14, Plan 14-02) |
-| **Abwesenheiten: Jahresauswahl + Kalender-Obergrenze** | 🟢 Low | Ältere abgeschlossene Anträge nur im Kalender nachschlagbar; `useCalendarAbsences` schickte `limit=100` pro Jahr | ✅ im Code (14.12.2026) — wird mit dem nächsten Desktop-Release ausgeliefert |
-| **Sonderurlaub (App-Teil)** | 🟡 Medium | Server und Migration 016 sind live; die Auswahl im Formular kommt erst mit der neuen App-Version | ✅ im Code (14.12.2026) — wird mit dem nächsten Desktop-Release ausgeliefert |
+| **Abwesenheiten: Jahresauswahl + Kalender-Obergrenze** | 🟢 Low | Ältere abgeschlossene Anträge nur im Kalender nachschlagbar; `useCalendarAbsences` schickte `limit=100` pro Jahr | ✅ ausgeliefert mit v1.9.5 (14.12.2026) |
+| **Sonderurlaub (App-Teil)** | 🟡 Medium | Server und Migration 016 sind live; die Auswahl im Formular kommt mit der neuen App-Version | ✅ ausgeliefert mit v1.9.5 (14.12.2026) |
 | **Vorschau App vs. Server bei Wochenendstunden** | 🟢 Low | App-Vorschau zählt Sa/So nie (bewusst, `timeUtils.periods.test.ts:113`), Server/Gutschrift zählen Wochenplan-Stunden am Wochenende. In Produktion hat keine Periode Wochenendstunden (geprüft 14.12.2026) | ⏳ Entscheidung offen, wirkt derzeit nicht |
 
 **Was:** `userService.updateUser()` spiegelte eine geänderte `weeklyHours`/`workSchedule`
