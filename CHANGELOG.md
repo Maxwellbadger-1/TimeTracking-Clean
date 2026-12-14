@@ -17,7 +17,7 @@ Wochenstunden/5, Feiertag 0 h) — exakt wie Urlaub. Kein Abzug vom Urlaubskonto
 
 - **Datenbank — Migration 016** (`016_add_special_absence_type.ts`): CHECK von
   `absence_requests.type` um `'special'` erweitert (Tabellen-Neubau). Liest die echte
-  Tabellendefinition, tauscht nur die CHECK-Liste, übernimmt alle 10 Indizes wortgleich, sichert
+  Tabellendefinition, tauscht nur die CHECK-Liste, übernimmt alle 9 Indizes wortgleich, sichert
   den AUTOINCREMENT-Zähler (sonst Wiederverwendung gelöschter IDs → Journal-/Audit-Verweise auf
   falsche Anträge), vergleicht vor dem DROP jede Zeile in jeder Spalte, bricht bei Abweichung,
   Triggern oder Views ab. Transaktional. Generalprobe auf der Produktionssicherung vom

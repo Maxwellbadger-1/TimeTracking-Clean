@@ -18,7 +18,7 @@
  *  2. JEDE ZEILE, JEDE SPALTE WIRD VERGLICHEN, bevor die alte Tabelle verworfen wird
  *     (EXCEPT in beide Richtungen + Zeilenzahl), nicht nur die Zeilenzahl.
  *  3. INDIZES WORTGLEICH: alle Indizes der Tabelle werden vorher samt SQL gesichert und
- *     danach identisch neu angelegt (Produktion trägt 10, teils aus indexes.ts).
+ *     danach identisch neu angelegt (Produktion trägt 9, teils aus indexes.ts).
  *  4. AUTOINCREMENT-ZÄHLER BLEIBT: DROP TABLE löscht den sqlite_sequence-Eintrag; der Neubau
  *     setzt ihn sonst auf MAX(id). Wurden früher Anträge mit höheren IDs gelöscht, bekämen neue
  *     Anträge deren alte IDs — und Journal-, Urlaubs-, Benachrichtigungs- und Audit-Zeilen, die
