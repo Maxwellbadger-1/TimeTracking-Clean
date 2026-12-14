@@ -439,6 +439,13 @@ App-Teil zu Sonderurlaub und zur Abwesenheitsliste. Die Serverseite ist seit `81
 - **Wochenansicht:** unbekannte Arten bekamen die Farbe von „unbezahlt" — jetzt neutral.
 - Debug-Ausgaben, `any` und eine fehlerhafte Hook-Reihenfolge auf der Abwesenheitsseite entfernt.
 
+**Auslieferung:** Release-Lauf 49302570505. Windows und Linux im ersten Versuch; beide
+macOS-Jobs bekamen von GitHub zweimal keinen Rechner („not acquired by Runner … capacity
+constraints", kein Schritt ausgeführt) — nur die abgebrochenen Jobs neu gestartet, Apple Silicon
+im 3., Intel im 4. Versuch erfolgreich. `latest.json` (über `releases/latest` abgerufen):
+Version 1.9.5, 11 Einträge — Windows (exe/msi), Linux (AppImage/deb/rpm), macOS aarch64 und
+x86_64, alle signiert und auf `/download/v1.9.5/`.
+
 **Hinweis:** Clients bis v1.9.4 zeigen fremden Sonderurlaub („absent") mit Rückfallfarbe —
 Sonderurlaub deshalb erst vergeben, wenn die Kollegen aktualisiert haben (Auto-Update).
 
