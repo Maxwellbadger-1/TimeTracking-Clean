@@ -301,8 +301,12 @@ export function getAllAbsenceRequests(filters?: {
 }
 
 /**
- * Get paginated absence requests with offset-based pagination
- * Better performance for large datasets
+ * Get absence requests, optionally paginated (offset-based).
+ *
+ * `limit` gesetzt → Seiten zu höchstens 100 Zeilen wie bisher.
+ * `limit` nicht gesetzt → alle passenden Zeilen. Die Abwesenheitsseite und die offenen Anträge
+ * im Admin-Dashboard fragen ohne `limit` an und rechnen ihre Kacheln aus der Antwort; mit dem
+ * früheren Standard von 30 Zeilen fielen ältere Anträge still aus Liste und Zählung.
  */
 export function getAbsenceRequestsPaginated(options: {
   userId?: number;
@@ -313,9 +317,10 @@ export function getAbsenceRequestsPaginated(options: {
   page?: number;
   limit?: number;
 }): PaginatedResult<AbsenceRequest> {
-  const page = options.page || 1;
-  const limit = Math.min(options.limit || 30, 100); // Max 100 per page
-  const offset = (page - 1) * limit;
+  const paginate = options.limit !== undefined;
+  const page = paginate ? (options.page || 1) : 1;
+  const pageLimit = paginate ? Math.min(Math.max(options.limit ?? 1, 1), 100) : 0; // Max 100 per page
+  const offset = (page - 1) * pageLimit;
 
   // Build query
   let query = `
@@ -350,15 +355,18 @@ export function getAbsenceRequestsPaginated(options: {
     params.push(options.type);
   }
 
-  // Filter by year (default: current year for admin, all for employees)
+  // Filter by year (default for admin: current year and later + every pending request; all for employees)
   if (options.year) {
     query += ' AND (strftime(\'%Y\', ar.startDate) = ? OR strftime(\'%Y\', ar.endDate) = ?)';
     params.push(options.year.toString(), options.year.toString());
   } else if (!options.userId) {
-    // Admin view without year: default to current year
-    const currentYear = new Date().getFullYear();
-    query += ' AND (strftime(\'%Y\', ar.startDate) = ? OR strftime(\'%Y\', ar.endDate) = ?)';
-    params.push(currentYear.toString(), currentYear.toString());
+    // Admin view without year: alles, was im laufenden Jahr oder später endet, und jeder offene
+    // Antrag unabhängig vom Jahr. Früher galt hier „nur das laufende Jahr" — ein Antrag ganz im
+    // Folgejahr (z. B. Urlaub 2027, im Dezember 2026 gestellt) war für den Admin unsichtbar und
+    // ließ sich weder genehmigen noch ablehnen, obwohl der Kalender ihn zeigte.
+    const currentYearStart = `${new Date().getFullYear()}-01-01`;
+    query += ' AND (ar.endDate >= ? OR ar.status = \'pending\')';
+    params.push(currentYearStart);
   }
 
   // Filter by month (optional drill-down within year)
@@ -375,9 +383,12 @@ export function getAbsenceRequestsPaginated(options: {
   );
   const { count } = db.prepare(countQuery).get(...params) as { count: number };
 
-  // Add pagination
-  query += ' ORDER BY ar.createdAt DESC LIMIT ? OFFSET ?';
-  params.push(limit, offset);
+  // Add pagination (only when a limit was requested)
+  query += ' ORDER BY ar.createdAt DESC';
+  if (paginate) {
+    query += ' LIMIT ? OFFSET ?';
+    params.push(pageLimit, offset);
+  }
 
   const rows = db.prepare(query).all(...params) as AbsenceRequest[];
 
@@ -408,13 +419,24 @@ export function getAbsenceRequestsPaginated(options: {
     }
   });
 
+  if (!paginate) {
+    return {
+      rows: enrichedRows,
+      total: count,
+      page: 1,
+      limit: count,
+      totalPages: 1,
+      hasMore: false,
+    };
+  }
+
   return {
     rows: enrichedRows,
     total: count,
     page,
-    limit,
-    totalPages: Math.ceil(count / limit),
-    hasMore: page * limit < count,
+    limit: pageLimit,
+    totalPages: Math.ceil(count / pageLimit),
+    hasMore: page * pageLimit < count,
   };
 }
 

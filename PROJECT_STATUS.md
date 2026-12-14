@@ -248,6 +248,7 @@ Shell environment variables OVERRIDE all .env files!
 | Restposten | Schwere | Auswirkung | Status |
 |------------|---------|------------|--------|
 | **`PUT /api/users/:id` umgeht den Perioden-Schreibweg** | 🟡 Medium | Übergangsweg aus Phase 11 | 🔒 GESCHLOSSEN (Phase 14, Plan 14-02) |
+| **Abwesenheiten: Jahresauswahl + Kalender-Obergrenze** | 🟢 Low | Ältere abgeschlossene Anträge nur im Kalender nachschlagbar; `useCalendarAbsences` schickt `limit=100` pro Jahr | ⏳ OFFEN — nächstes Desktop-Release (Serverfix 14.12.2026 siehe CHANGELOG) |
 
 **Was:** `userService.updateUser()` spiegelte eine geänderte `weeklyHours`/`workSchedule`
 per `updateWorkPeriodValues()` in die offene Periode. Über die API ließ sich damit

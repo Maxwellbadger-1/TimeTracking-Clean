@@ -9,6 +9,30 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### 🐛 Fixed — Abwesenheitsanträge fürs Folgejahr für den Admin unsichtbar (14.12.2026)
+
+**Fehlerbild:** Urlaubsanträge für 2027 (im Dezember 2026 gestellt) erschienen unter
+„Abwesenheiten (Alle Mitarbeiter)" nicht — „Ausstehend 0", kein Genehmigen/Ablehnen. Kalender
+und Benachrichtigungen zeigten sie, weil der Kalender das Jahr ausdrücklich mitschickt.
+
+1. **Jahresfilter** (`absenceService.ts`, `getAbsenceRequestsPaginated`): Ohne `year` sah der
+   Admin nur Anträge, die im laufenden Jahr beginnen oder enden. Betroffen: Abwesenheitsseite
+   und offene Anträge im Admin-Dashboard. **Jetzt:** alles, was am 01.01. des laufenden Jahres
+   oder später endet, plus **jeder offene Antrag unabhängig vom Jahr**. Mit ausdrücklichem
+   `year` unverändert.
+2. **Obergrenze 30:** Ohne `limit` kamen höchstens 30 Zeilen (`createdAt DESC`); die Kacheln
+   Gesamt/Genehmigt/Abgelehnt zählten nur diese. **Jetzt:** ohne `limit` alle passenden Zeilen;
+   mit `limit` Seiten wie bisher (max. 100).
+3. **Teamkalender** (`GET /api/absences/team`): fragte mit `limit: 1000` an, der Service kappte
+   auf 100 pro Jahr. Jetzt ohne Kappung; ein jahresübergreifender Antrag kommt nur noch einmal.
+
+Reine Leseänderung — keine Migration, kein Schreibzugriff. Wirkt ohne neue Desktop-Version.
+**Noch offen (nächstes Desktop-Release):** `useCalendarAbsences` schickt weiter `limit=100`
+pro Jahr; Jahresauswahl auf der Abwesenheitsseite.
+
+**Nachweis:** 12 neue Tests (`absenceListDefaults.test.ts`); Suite 651 grün / 5 rot —
+dieselben 5 wie ohne die Änderung (auf dem unveränderten Stand gegengeprüft).
+
 ### 🐛 Fixed — Jahreswechsel-Härtung vor dem ersten echten Lauf 2026/2027 (07.12.2026)
 
 **Ausgangslage:** Der Jahreswechsel war in Produktion noch nie gelaufen (kein Audit-Eintrag,

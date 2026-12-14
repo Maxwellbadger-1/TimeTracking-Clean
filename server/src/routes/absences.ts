@@ -43,25 +43,27 @@ router.get(
     try {
       const currentYear = new Date().getFullYear();
 
-      // Get all approved absences for current and next year (no userId filter!)
+      // Get all approved absences for current and next year (no userId filter!).
+      // Kein `limit`: der Service kappte früher jede Seite auf 100 (das alte `limit: 1000` griff nie).
       const currentYearAbsences = getAbsenceRequestsPaginated({
         userId: undefined, // ALL users!
         status: 'approved', // Only approved (privacy!)
         year: currentYear,
-        page: 1,
-        limit: 1000, // High limit to get all
       });
 
       const nextYearAbsences = getAbsenceRequestsPaginated({
         userId: undefined,
         status: 'approved',
         year: currentYear + 1,
-        page: 1,
-        limit: 1000,
       });
 
-      // Combine results
-      const allAbsences = [...currentYearAbsences.rows, ...nextYearAbsences.rows];
+      // Combine results — ein jahresübergreifender Antrag (31.12.–02.01.) steht in beiden Jahren
+      const seen = new Set<number>();
+      const allAbsences = [...currentYearAbsences.rows, ...nextYearAbsences.rows].filter((absence) => {
+        if (seen.has(absence.id)) return false;
+        seen.add(absence.id);
+        return true;
+      });
 
       res.json({
         success: true,
@@ -81,9 +83,9 @@ router.get(
  * GET /api/absences
  * Get paginated absence requests (Admin: all, Employee: own)
  * Query params:
- *  - page: number (optional, default: 1)
- *  - limit: number (optional, default: 30, max: 100)
- *  - year: number (optional, default: current year for admin)
+ *  - page: number (optional, default: 1, only with limit)
+ *  - limit: number (optional, max: 100; omitted → all matching rows)
+ *  - year: number (optional; admin default: current year and later + all pending)
  *  - status: string (optional, 'pending' | 'approved' | 'rejected')
  *  - type: string (optional, 'vacation' | 'sick' | 'unpaid' | 'overtime_comp')
  */
@@ -99,7 +101,8 @@ router.get(
 
       // Validate parameters
       const pageNum = page ? parseInt(page as string, 10) : 1;
-      const limitNum = limit ? parseInt(limit as string, 10) : 30;
+      // Ohne `limit` liefert der Service alle passenden Zeilen (siehe getAbsenceRequestsPaginated).
+      const limitNum = limit ? parseInt(limit as string, 10) : undefined;
       const yearNum = year ? parseInt(year as string, 10) : undefined;
       const monthNum = month ? parseInt(month as string, 10) : undefined;
       const userIdNum = userId ? parseInt(userId as string, 10) : undefined;
@@ -112,7 +115,7 @@ router.get(
         return;
       }
 
-      if (isNaN(limitNum) || limitNum < 1 || limitNum > 100) {
+      if (limitNum !== undefined && (isNaN(limitNum) || limitNum < 1 || limitNum > 100)) {
         res.status(400).json({
           success: false,
           error: 'Invalid limit (must be 1-100)',
