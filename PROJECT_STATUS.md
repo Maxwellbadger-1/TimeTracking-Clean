@@ -1,7 +1,8 @@
 # Project Status Dashboard
 
-**Last Updated:** 2026-12-07
-**Version:** v1.9.4 (Desktop released 2026-12-07) · Server auf `7e7c97b` (deployed 2026-12-07,
+**Last Updated:** 2026-12-14
+**Version:** v1.9.4 (Desktop released 2026-12-07) · Server auf `65e3518` (deployed 2026-12-14,
+Abwesenheitsanträge fürs Folgejahr für den Admin sichtbar; davor `7e7c97b` vom 2026-12-07:
 Jahreswechsel-Härtung, Urlaub über den Jahreswechsel, Übertrag 1:1 inkl. Minus)
 **Status:** 🟢 Healthy - 2-Tier Workflow Operational
 
