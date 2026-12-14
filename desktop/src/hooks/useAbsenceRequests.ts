@@ -1,13 +1,13 @@
-import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
+import { useQuery, useQueries, useMutation, useQueryClient } from '@tanstack/react-query';
 import { apiClient } from '../api/client';
-import type { AbsenceRequest } from '../types';
+import type { AbsenceRequest, AbsenceType } from '../types';
 import { toast } from 'sonner';
 import { invalidateAbsenceAffectedQueries } from './invalidationHelpers';
 
 export interface AbsenceRequestFilters {
   userId?: number;
   status?: 'pending' | 'approved' | 'rejected';
-  type?: 'vacation' | 'sick' | 'unpaid' | 'overtime_comp';
+  type?: AbsenceType;
   year?: number;
   month?: number;  // Optional: filter by specific month (1-12)
   page?: number;
@@ -17,7 +17,7 @@ export interface AbsenceRequestFilters {
 
 interface CreateAbsenceRequestData {
   userId: number;
-  type: 'vacation' | 'sick' | 'unpaid' | 'overtime_comp';
+  type: AbsenceType;
   startDate: string;
   endDate: string;
   reason?: string;
@@ -152,9 +152,10 @@ export function useCreateAbsenceRequest() {
           daysRequired: 1, // Legacy alias
           reason: newRequest.reason || null,
           adminNote: null,
-          status: newRequest.type === 'sick' ? 'approved' : 'pending',
+          // Krankmeldung und (vom Admin vergebener) Sonderurlaub entstehen sofort genehmigt.
+          status: newRequest.type === 'sick' || newRequest.type === 'special' ? 'approved' : 'pending',
           approvedBy: newRequest.type === 'sick' ? newRequest.userId : null,
-          approvedAt: newRequest.type === 'sick' ? new Date().toISOString() : null,
+          approvedAt: newRequest.type === 'sick' || newRequest.type === 'special' ? new Date().toISOString() : null,
           rejectedBy: null,
           createdAt: new Date().toISOString(),
           updatedAt: new Date().toISOString(),
@@ -175,6 +176,8 @@ export function useCreateAbsenceRequest() {
         toast.success(splitMessage, { duration: 10000 });
       } else if (request?.type === 'sick') {
         toast.success('Krankmeldung wurde automatisch genehmigt');
+      } else if (request?.type === 'special') {
+        toast.success('Sonderurlaub wurde eingetragen');
       } else {
         toast.success('Abwesenheitsantrag wurde eingereicht');
       }
@@ -447,9 +450,10 @@ export function useCalendarAbsences(
   // Load 3 consecutive years for comprehensive coverage
   const years = [baseYear - 1, baseYear, baseYear + 1];
 
-  // Create queries for all 3 years
-  const queries = years.map(year =>
-    useQuery({
+  // Create queries for all 3 years — useQueries statt useQuery in einer Schleife
+  // (Hook-Regeln; gleiche Schlüssel, gleiches Verhalten)
+  const queries = useQueries({
+    queries: years.map(year => ({
       queryKey: ['absenceRequests', { ...options, year }],
       queryFn: async () => {
         const params = new URLSearchParams();
@@ -466,7 +470,8 @@ export function useCalendarAbsences(
         }
 
         params.append('year', year.toString());
-        params.append('limit', '100'); // Max limit allowed by backend
+        // Kein limit: Der Server liefert ohne limit alle Zeilen des Jahres (seit Server 65e3518,
+        // 14.12.2026). Vorher kappte limit=100 jedes Jahr still bei 100 Abwesenheiten.
 
         const query = params.toString() ? `?${params.toString()}` : '';
         const response = await apiClient.get<AbsenceRequest[] | AbsenceRequestsResponse>(`/absences${query}`);
@@ -484,8 +489,8 @@ export function useCalendarAbsences(
       },
       staleTime: 5 * 60 * 1000, // 5 minutes - calendar data doesn't change frequently
       refetchOnWindowFocus: false,
-    })
-  );
+    })),
+  });
 
   // Combine results from all queries
   const isLoading = queries.some(q => q.isLoading);

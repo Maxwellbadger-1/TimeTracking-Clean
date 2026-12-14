@@ -22,7 +22,7 @@ import { de } from 'date-fns/locale';
 import { CalendarHeader } from './CalendarHeader';
 import { UserFilter } from './UserFilter';
 import { getUserColor, getInitials, getFullName } from '../../utils/userColors';
-import { getAbsenceTypeLabel } from '../../utils/calendarUtils';
+import { getAbsenceTypeLabel, getAbsenceTypeEmoji } from '../../utils/calendarUtils';
 import { formatHours } from '../../utils/timeUtils';
 import { useUsers } from '../../hooks/useUsers';
 import type { TimeEntry, AbsenceRequest } from '../../types';
@@ -50,7 +50,9 @@ export function WeekCalendarTeam({
   const [selectedUserId, setSelectedUserId] = useState<number | null>(null);
 
   const { data: users } = useUsers();
-  const usersList = users || [];
+  // Stabile Referenz: `users || []` erzeugte bei fehlenden Daten in jedem Render ein neues
+  // Array und machte die abhängigen useMemo-Hooks wirkungslos (react-hooks/exhaustive-deps).
+  const usersList = useMemo(() => users || [], [users]);
 
   // Get week days (Monday - Sunday)
   const weekStart = startOfWeek(currentWeek, { weekStartsOn: 1 });
@@ -275,12 +277,8 @@ export function WeekCalendarTeam({
                       {/* Absence Banner (if any) */}
                       {dayAbsences.length > 0 && (() => {
                         const absence = dayAbsences[0];
-                        const typeEmoji =
-                          absence.type === 'vacation' ? '🏖️' :
-                          absence.type === 'sick' ? '🤒' :
-                          absence.type === 'overtime_comp' ? '⏰' :
-                          absence.type === 'unpaid' ? '📅' : '📋';
-                        const typeLabel = getAbsenceTypeLabel(absence.type as any);
+                        const typeEmoji = getAbsenceTypeEmoji(absence.type);
+                        const typeLabel = getAbsenceTypeLabel(absence.type);
 
                         return (
                           <div className="absolute top-0 left-0 right-0 z-5 p-2 bg-yellow-100 dark:bg-yellow-900/30 border-b-2 border-yellow-400 dark:border-yellow-600">

@@ -11,6 +11,9 @@ export interface NotificationOptions {
   icon?: string;
 }
 
+/** Werte für die Benachrichtigungsvorlagen — Text und Zahlen, nie beliebige Objekte. */
+export type NotificationTemplateData = Record<string, string | number | undefined>;
+
 export type NotificationType =
   | 'absence_approved'
   | 'absence_rejected'
@@ -126,7 +129,7 @@ class NotificationService {
   /**
    * Send typed notification with predefined templates
    */
-  async sendTyped(type: NotificationType, data: Record<string, any>): Promise<void> {
+  async sendTyped(type: NotificationType, data: NotificationTemplateData): Promise<void> {
     const notification = this.getNotificationTemplate(type, data);
 
     if (notification) {
@@ -139,19 +142,19 @@ class NotificationService {
    */
   private getNotificationTemplate(
     type: NotificationType,
-    data: Record<string, any>
+    data: NotificationTemplateData
   ): NotificationOptions | null {
     switch (type) {
       case 'absence_approved':
         return {
           title: '✅ Abwesenheit genehmigt',
-          body: `Dein ${this.getAbsenceTypeLabel(data.type)} vom ${data.startDate} bis ${data.endDate} wurde genehmigt.`,
+          body: `Dein ${this.getAbsenceTypeLabel(String(data.type ?? ''))} vom ${data.startDate} bis ${data.endDate} wurde genehmigt.`,
         };
 
       case 'absence_rejected':
         return {
           title: '❌ Abwesenheit abgelehnt',
-          body: `Dein ${this.getAbsenceTypeLabel(data.type)} vom ${data.startDate} bis ${data.endDate} wurde abgelehnt.${
+          body: `Dein ${this.getAbsenceTypeLabel(String(data.type ?? ''))} vom ${data.startDate} bis ${data.endDate} wurde abgelehnt.${
             data.reason ? ` Grund: ${data.reason}` : ''
           }`,
         };
@@ -159,7 +162,7 @@ class NotificationService {
       case 'absence_cancelled':
         return {
           title: '⚠️ Abwesenheit storniert',
-          body: `Dein genehmigter ${this.getAbsenceTypeLabel(data.type)} vom ${data.startDate} bis ${
+          body: `Dein genehmigter ${this.getAbsenceTypeLabel(String(data.type ?? ''))} vom ${data.startDate} bis ${
             data.endDate
           } wurde vom Administrator storniert.${data.reason ? ` Grund: ${data.reason}` : ''}`,
         };
@@ -203,6 +206,7 @@ class NotificationService {
       sick: 'Krankmeldung',
       unpaid: 'Unbezahlter Urlaub',
       overtime_comp: 'Überstundenausgleich',
+      special: 'Sonderurlaub',
     };
 
     return labels[type] || type;

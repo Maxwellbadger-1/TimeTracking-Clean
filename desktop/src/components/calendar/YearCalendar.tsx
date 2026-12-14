@@ -23,7 +23,7 @@ import {
   eachDayOfInterval,
 } from 'date-fns';
 import { de } from 'date-fns/locale';
-import { getAbsenceTypeLabel } from '../../utils/calendarUtils';
+import { getAbsenceTypeLabel, getAbsenceTypeEmoji } from '../../utils/calendarUtils';
 import { formatHours } from '../../utils/timeUtils';
 import { useUsers } from '../../hooks/useUsers';
 import { useUIStore } from '../../store/uiStore';
@@ -87,6 +87,18 @@ const getIntensityColor = (hours: number, absences: AbsenceRequest[], _isHoliday
       return `bg-purple-200 dark:bg-purple-900/40 ${borderStyle} border-purple-${isApproved ? '500' : '400'} dark:border-purple-${isApproved ? '500' : '600'}`;
     }
 
+    // Sonderurlaub (special) - Teal. Ausgeschriebene Klassen, damit Tailwind sie sicher erzeugt.
+    if (primaryAbsence.type === 'special') {
+      return isApproved
+        ? `bg-teal-200 dark:bg-teal-900/40 ${borderStyle} border-teal-500 dark:border-teal-500`
+        : `bg-teal-200 dark:bg-teal-900/40 ${borderStyle} border-teal-400 dark:border-teal-600`;
+    }
+
+    // Abwesend (fremder Sonderurlaub im Teamkalender) - neutral
+    if (primaryAbsence.type === 'absent') {
+      return `bg-slate-200 dark:bg-slate-800/60 ${borderStyle} border-slate-400 dark:border-slate-500`;
+    }
+
     // Unbezahlter Urlaub (unpaid) - Orange
     if (primaryAbsence.type === 'unpaid') {
       return `bg-orange-200 dark:bg-orange-900/40 ${borderStyle} border-orange-${isApproved ? '500' : '400'} dark:border-orange-${isApproved ? '500' : '600'}`;
@@ -132,7 +144,9 @@ export function YearCalendar({
   // Admin: Load all users for selection
   // Employee: Query disabled (prevents 403)
   const { data: users } = useUsers(isAdmin);
-  const usersList = users || [];
+  // Stabile Referenz: `users || []` erzeugte bei fehlenden Daten in jedem Render ein neues
+  // Array und machte die abhängigen useMemo-Hooks wirkungslos (react-hooks/exhaustive-deps).
+  const usersList = useMemo(() => users || [], [users]);
 
   // Get year boundaries
   const yearStart = startOfYear(effectiveYear);
@@ -424,12 +438,8 @@ export function YearCalendar({
                       }, {} as Record<string, typeof visibleAbsences>);
 
                       Object.entries(absencesByType).forEach(([type, absences]) => {
-                        const typeEmoji =
-                          type === 'vacation' ? '🏖️' :
-                          type === 'sick' ? '🤒' :
-                          type === 'overtime_comp' ? '⏰' :
-                          type === 'unpaid' ? '📅' : '📋';
-                        const typeLabel = getAbsenceTypeLabel(type as any);
+                        const typeEmoji = getAbsenceTypeEmoji(type);
+                        const typeLabel = getAbsenceTypeLabel(type);
 
                         tooltipText += `\n\n${typeEmoji} ${typeLabel}:`;
                         absences.forEach((absence) => {
@@ -498,6 +508,12 @@ export function YearCalendar({
                 <div className="flex items-center gap-2">
                   <div className="w-3 h-3 rounded-sm bg-orange-200 dark:bg-orange-900/40 border-2 border-orange-500 dark:border-orange-500" />
                   <span className="text-xs text-gray-600 dark:text-gray-400">📅 Unbezahlt</span>
+                </div>
+
+                {/* Sonderurlaub - Teal */}
+                <div className="flex items-center gap-2">
+                  <div className="w-3 h-3 rounded-sm bg-teal-200 dark:bg-teal-900/40 border-2 border-teal-500 dark:border-teal-500" />
+                  <span className="text-xs text-gray-600 dark:text-gray-400">🎗️ Sonderurlaub</span>
                 </div>
               </div>
 

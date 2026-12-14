@@ -1,7 +1,7 @@
 import { Card } from '../ui/Card';
 import { LoadingSpinner } from '../ui/LoadingSpinner';
 import { useAbsenceRequests } from '../../hooks/useAbsenceRequests';
-import { Calendar, Umbrella, HeartPulse, Ban, Clock, AlertCircle } from 'lucide-react';
+import { Calendar, Umbrella, HeartPulse, Ban, Clock, AlertCircle, Award } from 'lucide-react';
 import { formatHours } from '../../utils/timeUtils';
 
 interface AbsencesBreakdownProps {
@@ -18,6 +18,7 @@ interface AbsencesBreakdownProps {
  * - Krankheit (Sick): Full credit (targetHours)
  * - Überstunden-Ausgleich (Overtime Comp): Full credit (targetHours)
  * - Unbezahlter Urlaub (Unpaid Leave): NO credit, reduces target hours
+ * - Sonderurlaub (Special Leave): Full credit (targetHours), bezahlt, kein Urlaubsabzug
  *
  * Displays days + hours credited per absence type
  */
@@ -32,15 +33,6 @@ export function AbsencesBreakdown({ userId, year, month }: AbsencesBreakdownProp
     // ✅ Pass month filter to backend if specified
     ...(month && { month }),
   });
-
-  // 🔍 DEBUG: Log absences data
-  console.log('📊 AbsencesBreakdown - Loaded absences:', absences?.length || 0);
-  console.log('📊 First absence:', absences?.[0]);
-  if (absences?.[0]) {
-    console.log('📊 Has calculatedHours?', absences[0].calculatedHours !== undefined);
-    console.log('📊 calculatedHours value:', absences[0].calculatedHours);
-    console.log('📊 days value:', absences[0].days);
-  }
 
   if (isLoading) {
     return (
@@ -145,6 +137,14 @@ export function AbsencesBreakdown({ userId, year, month }: AbsencesBreakdownProp
       description: 'Volle Gutschrift (Soll-Stunden)',
     },
     {
+      key: 'special',
+      label: 'Sonderurlaub',
+      icon: Award,
+      color: 'teal',
+      credit: true,
+      description: 'Volle Gutschrift (Soll-Stunden), kein Urlaubsabzug',
+    },
+    {
       key: 'unpaid',
       label: 'Unbezahlter Urlaub',
       icon: Ban,
@@ -182,6 +182,12 @@ export function AbsencesBreakdown({ userId, year, month }: AbsencesBreakdownProp
           bg: 'bg-orange-50 dark:bg-orange-900/20',
           text: 'text-orange-700 dark:text-orange-300',
           icon: 'text-orange-600 dark:text-orange-400',
+        };
+      case 'teal':
+        return {
+          bg: 'bg-teal-50 dark:bg-teal-900/20',
+          text: 'text-teal-700 dark:text-teal-300',
+          icon: 'text-teal-600 dark:text-teal-400',
         };
       default:
         return {

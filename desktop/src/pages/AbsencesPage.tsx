@@ -29,15 +29,34 @@ import { CancelAbsenceModal } from '../components/absences/CancelAbsenceModal';
 import { DeleteConfirmModal } from '../components/absences/DeleteConfirmModal';
 import { AbsenceRequestForm } from '../components/absences/AbsenceRequestForm';
 import { VacationTransactions } from '../components/vacation/VacationTransactions';
+import type { AbsenceRequest } from '../types';
+
+/**
+ * Jahresauswahl: 'default' = Standardansicht des Servers ohne Jahr — beim Admin „Aktuell &
+ * kommend" (alles, was im laufenden Jahr oder später endet, plus jeder offene Antrag), beim
+ * Mitarbeiter „Alle Jahre" (eigene Anträge ohne Jahresfilter). Sonst ein bestimmtes Jahr.
+ */
+type YearSelection = 'default' | number;
 
 export function AbsencesPage() {
   const { user: currentUser } = useAuthStore();
   const isAdmin = currentUser?.role === 'admin';
   const { data: users } = useUsers(isAdmin);
 
-  // Fetch absence requests
+  const [yearFilter, setYearFilter] = useState<YearSelection>('default');
+  const selectedYear = yearFilter === 'default' ? undefined : yearFilter;
+
+  // Fetch absence requests (Admin: alle, Mitarbeiter: eigene) — im gewählten Jahr
   const { data: absenceRequests, isLoading } = useAbsenceRequests(
-    currentUser?.role === 'admin' ? undefined : { userId: currentUser?.id || 0 }
+    isAdmin
+      ? (selectedYear !== undefined ? { year: selectedYear } : undefined)
+      : { userId: currentUser?.id || 0, ...(selectedYear !== undefined ? { year: selectedYear } : {}) }
+  );
+
+  // Offene Anträge IMMER über alle Jahre zählen — ein offener Antrag darf durch die
+  // Jahresauswahl nie verschwinden (Fehlerbild 14.12.2026: Anträge für 2027 unsichtbar).
+  const { data: allPendingRequests } = useAbsenceRequests(
+    isAdmin ? { status: 'pending' } : { userId: currentUser?.id || 0, status: 'pending' }
   );
 
   // Mutations
@@ -50,7 +69,7 @@ export function AbsencesPage() {
 
   // Filter States
   const [statusFilter, setStatusFilter] = useState<'all' | 'pending' | 'approved' | 'rejected'>('all');
-  const [typeFilter, setTypeFilter] = useState<'all' | 'vacation' | 'sick' | 'overtime_comp' | 'unpaid'>('all');
+  const [typeFilter, setTypeFilter] = useState<'all' | 'vacation' | 'sick' | 'overtime_comp' | 'unpaid' | 'special'>('all');
   const [userFilter, setUserFilter] = useState<number | 'all'>('all');
 
   // Action States
@@ -61,17 +80,30 @@ export function AbsencesPage() {
 
   // Cancel Modal State (Admin)
   const [cancelModalOpen, setCancelModalOpen] = useState(false);
-  const [selectedAbsenceForCancel, setSelectedAbsenceForCancel] = useState<any>(null);
+  const [selectedAbsenceForCancel, setSelectedAbsenceForCancel] = useState<AbsenceRequest | null>(null);
 
   // Delete Modal State (Employee)
   const [deleteModalOpen, setDeleteModalOpen] = useState(false);
-  const [selectedAbsenceForDelete, setSelectedAbsenceForDelete] = useState<any>(null);
+  const [selectedAbsenceForDelete, setSelectedAbsenceForDelete] = useState<AbsenceRequest | null>(null);
 
-  if (!currentUser) return null;
+  /**
+   * Auswählbare Jahre: vom nächsten Jahr zurück bis zum frühesten Eintrittsjahr (Admin: aller
+   * Mitarbeiter, Mitarbeiter: das eigene). Frühere Jahre können keine Anträge tragen.
+   */
+  const yearOptions = useMemo(() => {
+    const thisYear = new Date().getFullYear();
+    const hireYears = (isAdmin ? (users ?? []).map((u) => u.hireDate) : [currentUser?.hireDate])
+      .filter((d): d is string => typeof d === 'string' && /^\d{4}/.test(d))
+      .map((d) => Number(d.slice(0, 4)));
+    const firstYear = Math.min(thisYear - 1, ...hireYears);
+    const years: number[] = [];
+    for (let y = thisYear + 1; y >= firstYear; y--) years.push(y);
+    return years;
+  }, [isAdmin, users, currentUser?.hireDate]);
 
   // Filter
   const filteredRequests = useMemo(() => {
-    if (!absenceRequests) return [];
+    if (!absenceRequests || !currentUser) return [];
 
     let filtered = [...absenceRequests];
 
@@ -86,7 +118,7 @@ export function AbsencesPage() {
     }
 
     // Filter by user (admin only)
-    if (currentUser.role === 'admin' && userFilter !== 'all') {
+    if (isAdmin && userFilter !== 'all') {
       filtered = filtered.filter(r => r.userId === userFilter);
     }
 
@@ -98,24 +130,26 @@ export function AbsencesPage() {
     });
 
     return filtered;
-  }, [absenceRequests, statusFilter, typeFilter, userFilter, currentUser.role]);
+  }, [absenceRequests, statusFilter, typeFilter, userFilter, isAdmin, currentUser]);
 
-  // Statistics
+  // Statistics — Gesamt/Genehmigt/Abgelehnt im gewählten Jahr, Ausstehend über alle Jahre
   const stats = useMemo(() => {
-    if (!absenceRequests) return { total: 0, pending: 0, approved: 0, rejected: 0 };
-
-    // Filter stats by current user if employee
-    const relevantRequests = currentUser.role === 'admin'
-      ? absenceRequests
-      : absenceRequests.filter(r => r.userId === currentUser.id);
+    const own = (list: AbsenceRequest[] | undefined) =>
+      (list ?? []).filter((r) => isAdmin || r.userId === currentUser?.id);
+    const relevantRequests = own(absenceRequests);
+    const pendingInView = relevantRequests.filter(r => r.status === 'pending').length;
+    const pendingAll = allPendingRequests !== undefined ? own(allPendingRequests).length : pendingInView;
 
     return {
       total: relevantRequests.length,
-      pending: relevantRequests.filter(r => r.status === 'pending').length,
+      pending: pendingAll,
+      pendingOutsideView: Math.max(0, pendingAll - pendingInView),
       approved: relevantRequests.filter(r => r.status === 'approved').length,
       rejected: relevantRequests.filter(r => r.status === 'rejected').length,
     };
-  }, [absenceRequests, currentUser]);
+  }, [absenceRequests, allPendingRequests, isAdmin, currentUser?.id]);
+
+  if (!currentUser) return null;
 
   const handleApprove = async (requestId: number) => {
     setProcessingId(requestId);
@@ -144,8 +178,7 @@ export function AbsencesPage() {
     }
   };
 
-  const handleDeleteClick = (request: any) => {
-    console.log('🗑️ Delete button clicked for request:', request.id);
+  const handleDeleteClick = (request: AbsenceRequest) => {
     setSelectedAbsenceForDelete(request);
     setDeleteModalOpen(true);
   };
@@ -153,30 +186,24 @@ export function AbsencesPage() {
   const handleDeleteConfirm = async () => {
     if (!selectedAbsenceForDelete) return;
 
-    console.log('🔥 Confirming deletion for request:', selectedAbsenceForDelete.id);
-
     try {
       await deleteRequest.mutateAsync(selectedAbsenceForDelete.id);
-      console.log('✅ Request deleted successfully');
 
       // Close modal
       setDeleteModalOpen(false);
       setSelectedAbsenceForDelete(null);
-    } catch (error) {
-      console.error('💥 Failed to delete absence:', error);
+    } catch {
+      // Fehler meldet der Hook per Toast
     }
   };
 
-  const handleCancelClick = (request: any) => {
-    console.log('🚨 Cancel button clicked for request:', request.id);
+  const handleCancelClick = (request: AbsenceRequest) => {
     setSelectedAbsenceForCancel(request);
     setCancelModalOpen(true);
   };
 
   const handleCancelConfirm = async (reason: string) => {
     if (!selectedAbsenceForCancel) return;
-
-    console.log('🔥 Confirming cancellation (REJECT, not DELETE) with reason:', reason);
 
     try {
       // ✅ FIX: Use rejectRequest instead of deleteRequest
@@ -194,13 +221,11 @@ export function AbsencesPage() {
           sourceStatus: 'approved',
         }
       });
-      console.log('✅ Rejection successful (status set to rejected)');
-
       // Close modal
       setCancelModalOpen(false);
       setSelectedAbsenceForCancel(null);
-    } catch (error) {
-      console.error('💥 Failed to reject absence:', error);
+    } catch {
+      // Fehler meldet der Hook per Toast
     }
   };
 
@@ -215,6 +240,7 @@ export function AbsencesPage() {
       case 'sick': return 'Krankmeldung';
       case 'overtime_comp': return 'Überstundenausgleich';
       case 'unpaid': return 'Unbezahlter Urlaub';
+      case 'special': return 'Sonderurlaub';
       default: return type;
     }
   };
@@ -251,6 +277,21 @@ export function AbsencesPage() {
     setStatusFilter('all');
     setTypeFilter('all');
     setUserFilter('all');
+    setYearFilter('default');
+  };
+
+  const hasActiveFilter =
+    statusFilter !== 'all' || typeFilter !== 'all' || userFilter !== 'all' || yearFilter !== 'default';
+
+  /** Farbe des Art-Etiketts in der Liste — Sonderurlaub bewusst nicht wie Überstundenausgleich. */
+  const getTypeBadgeClass = (type: string): string => {
+    switch (type) {
+      case 'vacation': return 'bg-blue-100 text-blue-800 dark:bg-blue-900/20 dark:text-blue-400';
+      case 'sick': return 'bg-red-100 text-red-800 dark:bg-red-900/20 dark:text-red-400';
+      case 'special': return 'bg-teal-100 text-teal-800 dark:bg-teal-900/20 dark:text-teal-400';
+      case 'unpaid': return 'bg-orange-100 text-orange-800 dark:bg-orange-900/20 dark:text-orange-400';
+      default: return 'bg-purple-100 text-purple-800 dark:bg-purple-900/20 dark:text-purple-400';
+    }
   };
 
   return (
@@ -392,7 +433,17 @@ export function AbsencesPage() {
             <CardTitle>Filter</CardTitle>
           </CardHeader>
           <CardContent>
-            <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
+            <div className={`grid grid-cols-1 sm:grid-cols-2 gap-4 ${isAdmin ? 'lg:grid-cols-4' : 'lg:grid-cols-3'}`}>
+              {/* Year Filter */}
+              <Select
+                value={String(yearFilter)}
+                onChange={(e) => setYearFilter(e.target.value === 'default' ? 'default' : Number(e.target.value))}
+                options={[
+                  { value: 'default', label: isAdmin ? 'Aktuell & kommend' : 'Alle Jahre' },
+                  ...yearOptions.map((y) => ({ value: String(y), label: String(y) })),
+                ]}
+              />
+
               {/* Status Filter */}
               <Select
                 value={statusFilter}
@@ -415,11 +466,12 @@ export function AbsencesPage() {
                   { value: 'sick', label: 'Nur Krankheit' },
                   { value: 'overtime_comp', label: 'Nur Überstundenausgleich' },
                   { value: 'unpaid', label: 'Nur unbezahlter Urlaub' },
+                  { value: 'special', label: 'Nur Sonderurlaub' },
                 ]}
               />
 
               {/* User Filter (Admin only) */}
-              {currentUser.role === 'admin' && (
+              {isAdmin && (
                 <Select
                   value={String(userFilter)}
                   onChange={(e) => setUserFilter(e.target.value === 'all' ? 'all' : Number(e.target.value))}
@@ -431,10 +483,25 @@ export function AbsencesPage() {
               )}
             </div>
 
-            {(statusFilter !== 'all' || typeFilter !== 'all' || userFilter !== 'all') && (
+            {hasActiveFilter && (
               <div className="mt-4">
                 <Button variant="ghost" size="sm" onClick={clearFilters}>
                   Filter zurücksetzen
+                </Button>
+              </div>
+            )}
+
+            {/* Offene Anträge außerhalb des gewählten Jahres — nie still verschwinden lassen */}
+            {stats.pendingOutsideView > 0 && (
+              <div className="mt-4 p-3 rounded-lg bg-yellow-50 dark:bg-yellow-900/20 border border-yellow-200 dark:border-yellow-800 flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2">
+                <p className="text-sm text-yellow-900 dark:text-yellow-200 flex items-center">
+                  <Clock className="w-4 h-4 mr-2 flex-shrink-0" />
+                  {stats.pendingOutsideView === 1
+                    ? '1 offener Antrag liegt außerhalb des gewählten Jahres.'
+                    : `${stats.pendingOutsideView} offene Anträge liegen außerhalb des gewählten Jahres.`}
+                </p>
+                <Button variant="ghost" size="sm" onClick={() => { setYearFilter('default'); setStatusFilter('pending'); }}>
+                  Offene Anträge anzeigen
                 </Button>
               </div>
             )}
@@ -456,15 +523,6 @@ export function AbsencesPage() {
             ) : filteredRequests.length > 0 ? (
               <div className="space-y-4">
                 {filteredRequests.map((request) => {
-                  console.log(`🔍 Rendering request ${request.id}:`, {
-                    requestId: request.id,
-                    status: request.status,
-                    currentUserRole: currentUser.role,
-                    isAdminCheck: currentUser.role === 'admin',
-                    isStatusApproved: request.status === 'approved',
-                    shouldShowCancelButton: currentUser.role === 'admin' && request.status === 'approved'
-                  });
-
                   return (
                     <div
                       key={request.id}
@@ -478,13 +536,7 @@ export function AbsencesPage() {
                                 {getUserName(request.userId)}
                               </span>
                             )}
-                          <span className={`px-2 py-1 rounded-full text-xs font-medium ${
-                            request.type === 'vacation'
-                              ? 'bg-blue-100 text-blue-800 dark:bg-blue-900/20 dark:text-blue-400'
-                              : request.type === 'sick'
-                              ? 'bg-red-100 text-red-800 dark:bg-red-900/20 dark:text-red-400'
-                              : 'bg-purple-100 text-purple-800 dark:bg-purple-900/20 dark:text-purple-400'
-                          }`}>
+                          <span className={`px-2 py-1 rounded-full text-xs font-medium ${getTypeBadgeClass(request.type)}`}>
                             {getTypeLabel(request.type)}
                           </span>
                           {getStatusBadge(request.status)}
@@ -500,7 +552,16 @@ export function AbsencesPage() {
 
                         {request.reason && (
                           <div className="text-sm text-gray-600 dark:text-gray-400 italic mt-2">
+                            {request.type === 'special' && <span className="not-italic font-medium">Bemerkung: </span>}
                             "{request.reason}"
+                          </div>
+                        )}
+
+                        {request.type === 'special' && request.status === 'approved' && request.approvedBy !== null && (
+                          <div className="text-xs text-gray-500 dark:text-gray-400 mt-1">
+                            Vergeben von {getUserName(request.approvedBy)}
+                            {request.approvedAt && ` am ${new Date(`${request.approvedAt.replace(' ', 'T')}Z`).toLocaleDateString('de-DE', { timeZone: 'Europe/Berlin', day: '2-digit', month: '2-digit', year: 'numeric' })}`}
+                            {' · bezahlt, kein Abzug vom Urlaubskonto'}
                           </div>
                         )}
 
@@ -553,23 +614,9 @@ export function AbsencesPage() {
                           </Button>
                         )}
 
-                        {/* 🔥🔥🔥 MASSIV DEBUG FÜR EMPLOYEE LÖSCHEN-BUTTON 🔥🔥🔥 */}
+                        {/* Mitarbeiter: eigenen offenen Antrag löschen */}
                         {(() => {
-                          const isEmployee = currentUser.role === 'employee';
-                          const isPending = request.status === 'pending';
-                          const shouldShowButton = isEmployee && isPending;
-
-                          console.log(`🔥 REQUEST ${request.id} DELETE BUTTON DEBUG:`, {
-                            requestId: request.id,
-                            requestType: request.type,
-                            requestStatus: request.status,
-                            currentUserRole: currentUser.role,
-                            currentUserId: currentUser.id,
-                            requestUserId: request.userId,
-                            isEmployee,
-                            isPending,
-                            shouldShowButton,
-                          });
+                          const shouldShowButton = currentUser.role === 'employee' && request.status === 'pending';
 
                           return shouldShowButton ? (
                             <Button
@@ -595,7 +642,7 @@ export function AbsencesPage() {
                 <p className="text-gray-600 dark:text-gray-400">
                   Keine Abwesenheitsanträge gefunden
                 </p>
-                {(statusFilter !== 'all' || typeFilter !== 'all' || userFilter !== 'all') && (
+                {hasActiveFilter && (
                   <Button
                     variant="ghost"
                     size="sm"

@@ -138,13 +138,21 @@ export function isCurrentMonth(date: Date, currentMonth: Date): boolean {
 /**
  * Get color class for event type
  */
-export function getEventColor(type: 'work' | 'vacation' | 'sick' | 'overtime_comp' | 'unpaid' | 'holiday'): {
+type EventColor = {
   bg: string;
   text: string;
   border: string;
   hover: string;
-} {
-  const colors = {
+};
+
+/**
+ * Farben je Ereignis- bzw. Abwesenheitsart. Nimmt jeden String an: Eine unbekannte Art
+ * bekommt die neutrale Farbe von 'absent' — sie fällt NICHT still auf die Farbe einer
+ * anderen Art zurück (vorher landete z. B. in der Wochenansicht alles Unbekannte bei
+ * „unbezahlt").
+ */
+export function getEventColor(type: string): EventColor {
+  const colors: Record<string, EventColor> = {
     work: {
       bg: 'bg-blue-50 dark:bg-blue-900/20',
       text: 'text-blue-700 dark:text-blue-300',
@@ -175,6 +183,20 @@ export function getEventColor(type: 'work' | 'vacation' | 'sick' | 'overtime_com
       border: 'border-orange-200 dark:border-orange-800',
       hover: 'hover:bg-orange-100 dark:hover:bg-orange-900/30',
     },
+    // Sonderurlaub: bezahlt, eigene Farbe (nicht die orange des unbezahlten Urlaubs)
+    special: {
+      bg: 'bg-teal-50 dark:bg-teal-900/20',
+      text: 'text-teal-700 dark:text-teal-300',
+      border: 'border-teal-200 dark:border-teal-800',
+      hover: 'hover:bg-teal-100 dark:hover:bg-teal-900/30',
+    },
+    // Neutral „Abwesend": fremder Sonderurlaub im Teamkalender, und jede unbekannte Art
+    absent: {
+      bg: 'bg-slate-100 dark:bg-slate-800/60',
+      text: 'text-slate-700 dark:text-slate-300',
+      border: 'border-slate-300 dark:border-slate-600',
+      hover: 'hover:bg-slate-200 dark:hover:bg-slate-700/60',
+    },
     holiday: {
       bg: 'bg-gray-100 dark:bg-gray-800',
       text: 'text-gray-600 dark:text-gray-400',
@@ -183,21 +205,40 @@ export function getEventColor(type: 'work' | 'vacation' | 'sick' | 'overtime_com
     },
   };
 
-  return colors[type];
+  return colors[type] ?? colors.absent;
 }
 
 /**
- * Get human-readable label for absence type
+ * Get human-readable label for absence type. Unbekannte Arten heißen „Abwesenheit" statt
+ * ihres internen Schlüssels.
  */
-export function getAbsenceTypeLabel(type: 'vacation' | 'sick' | 'overtime_comp' | 'unpaid'): string {
-  const labels = {
+export function getAbsenceTypeLabel(type: string): string {
+  const labels: Record<string, string> = {
     vacation: 'Urlaub',
     sick: 'Krankmeldung',
     overtime_comp: 'Überstundenausgleich',
     unpaid: 'Unbezahlter Urlaub',
+    special: 'Sonderurlaub',
+    absent: 'Abwesend',
   };
 
-  return labels[type] || type;
+  return labels[type] ?? 'Abwesenheit';
+}
+
+/**
+ * Symbol je Abwesenheitsart — eine Quelle für alle Kalenderansichten (vorher sechs eigene
+ * Ketten mit Rückfall auf 📋).
+ */
+export function getAbsenceTypeEmoji(type: string): string {
+  const emojis: Record<string, string> = {
+    vacation: '🏖️',
+    sick: '🤒',
+    overtime_comp: '⏰',
+    unpaid: '📅',
+    special: '🎗️',
+  };
+
+  return emojis[type] ?? '📋';
 }
 
 /**

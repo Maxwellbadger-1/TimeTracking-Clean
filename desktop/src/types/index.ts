@@ -71,10 +71,17 @@ export interface TimeEntry {
   userInitials?: string; // e.g. "MM" for Max Mustermann
 }
 
+/** 'special' = Sonderurlaub: bezahlt, nur von Admins vergeben, kein Abzug vom Urlaubskonto. */
+export type AbsenceType = 'vacation' | 'sick' | 'unpaid' | 'overtime_comp' | 'special';
+
 export interface AbsenceRequest {
   id: number;
   userId: number;
-  type: 'vacation' | 'sick' | 'unpaid' | 'overtime_comp';
+  /**
+   * 'absent' kommt ausschließlich aus GET /api/absences/team: ein fremder Sonderurlaub, den
+   * Kollegen nur neutral als „Abwesend" sehen (Art und Bemerkung bleiben verborgen).
+   */
+  type: AbsenceType | 'absent';
   startDate: string;
   endDate: string;
   days: number; // Database field name

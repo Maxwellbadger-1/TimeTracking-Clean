@@ -23,7 +23,7 @@ import {
 import { de } from 'date-fns/locale';
 import { CalendarHeader } from './CalendarHeader';
 import { CalendarLegend } from './CalendarLegend';
-import { getEventColor, getAbsenceTypeLabel } from '../../utils/calendarUtils';
+import { getEventColor, getAbsenceTypeLabel, getAbsenceTypeEmoji } from '../../utils/calendarUtils';
 import { getUserColor, getInitials, getFullName } from '../../utils/userColors';
 import { formatHours } from '../../utils/timeUtils';
 import type { TimeEntry, AbsenceRequest } from '../../types';
@@ -224,22 +224,12 @@ export function WeekCalendar({
                 {dayAbsences.length > 0 && (
                   <div className="absolute top-2 left-2 right-2 z-10">
                     {dayAbsences.map((absence) => {
-                      console.log('🔥🔥🔥 WEEK CALENDAR ABSENCE DEBUG 🔥🔥🔥');
-                      console.log('📌 Absence ID:', absence.id);
-                      console.log('📌 Absence Type (RAW):', absence.type);
-                      console.log('📌 Absence Type (typeof):', typeof absence.type);
-
-                      const type = absence.type === 'vacation' ? 'vacation' :
-                                   absence.type === 'sick' ? 'sick' :
-                                   absence.type === 'overtime_comp' ? 'overtime_comp' : 'unpaid';
-                      const colors = getEventColor(type);
+                      // Vorher fiel hier jede nicht genannte Art auf die Farbe von 'unpaid' zurück —
+                      // ein bezahlter Sonderurlaub wäre orange wie unbezahlter Urlaub erschienen.
+                      const colors = getEventColor(absence.type);
                       const initials = getInitials(absence.firstName, absence.lastName, absence.userInitials);
                       const fullName = getFullName(absence.firstName, absence.lastName);
-                      const typeLabel = getAbsenceTypeLabel(absence.type as any);
-
-                      console.log('📊 Computed type:', type);
-                      console.log('📊 Type Label from getAbsenceTypeLabel():', typeLabel);
-                      console.log('🔥🔥🔥 END WEEK CALENDAR ABSENCE DEBUG 🔥🔥🔥');
+                      const typeLabel = getAbsenceTypeLabel(absence.type);
 
                       return (
                         <div
@@ -250,10 +240,7 @@ export function WeekCalendar({
                           <span className="w-4 h-4 rounded-full bg-white/20 text-[10px] flex items-center justify-center font-bold">
                             {initials}
                           </span>
-                          {absence.type === 'vacation' && '🏖️ '}
-                          {absence.type === 'sick' && '🤒 '}
-                          {absence.type === 'unpaid' && '📅 '}
-                          {absence.type === 'overtime_comp' && '⏰ '}
+                          {`${getAbsenceTypeEmoji(absence.type)} `}
                           {typeLabel}
                         </div>
                       );

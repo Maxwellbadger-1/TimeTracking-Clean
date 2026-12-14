@@ -20,7 +20,7 @@ import {
 } from 'date-fns';
 import { de } from 'date-fns/locale';
 import { getUserColor, getInitials } from '../../utils/userColors';
-import { getAbsenceTypeLabel, getEventColor } from '../../utils/calendarUtils';
+import { getAbsenceTypeLabel, getAbsenceTypeEmoji, getEventColor } from '../../utils/calendarUtils';
 import { formatHours } from '../../utils/timeUtils';
 import { useUsers } from '../../hooks/useUsers';
 import { useUIStore } from '../../store/uiStore';
@@ -67,7 +67,9 @@ export function WeekCalendarColumns({
   // Admin: Load all users for selection
   // Employee: Query disabled (prevents 403)
   const { data: users } = useUsers(isAdmin);
-  const usersList = users || [];
+  // Stabile Referenz: `users || []` erzeugte bei fehlenden Daten in jedem Render ein neues
+  // Array und machte die abhängigen useMemo-Hooks wirkungslos (react-hooks/exhaustive-deps).
+  const usersList = useMemo(() => users || [], [users]);
 
   // Get week days (Monday - Sunday)
   const weekStart = startOfWeek(currentWeek, { weekStartsOn: 1 });
@@ -348,16 +350,12 @@ export function WeekCalendarColumns({
                               const isApproved = absence.status === 'approved';
 
                               // Type-based colors (professional standard like Google Calendar)
-                              const colors = getEventColor(absence.type as any);
+                              const colors = getEventColor(absence.type);
                               const borderStyle = isApproved ? 'border-2' : 'border-2 border-dashed';
-                              const typeLabel = getAbsenceTypeLabel(absence.type as any);
+                              const typeLabel = getAbsenceTypeLabel(absence.type);
 
                               // Get emoji based on type
-                              const typeEmoji =
-                                absence.type === 'vacation' ? '🏖️' :
-                                absence.type === 'sick' ? '🤒' :
-                                absence.type === 'overtime_comp' ? '⏰' :
-                                absence.type === 'unpaid' ? '📅' : '📋';
+                              const typeEmoji = getAbsenceTypeEmoji(absence.type);
 
                               // Offset absences below holidays (if any)
                               const holidayCount = holidays.filter(h => h.date === dateKey).length;

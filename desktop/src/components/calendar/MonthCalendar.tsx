@@ -22,6 +22,7 @@ import {
   formatCalendarDate,
   getEventColor,
   getAbsenceTypeLabel,
+  getAbsenceTypeEmoji,
   getAbsenceStatusLabel,
 } from '../../utils/calendarUtils';
 import { getUserColor, getInitials, getFullName } from '../../utils/userColors';
@@ -227,20 +228,16 @@ export function MonthCalendar({
                     const isApproved = absence.status === 'approved';
 
                     // Type-based colors (professional standard like Google Calendar)
-                    const colors = getEventColor(absence.type as any);
+                    const colors = getEventColor(absence.type);
                     const borderStyle = isApproved ? 'border-2' : 'border-2 border-dashed';
 
                     const initials = getInitials(absence.firstName, absence.lastName, absence.userInitials);
                     const fullName = getFullName(absence.firstName, absence.lastName);
-                    const statusLabel = getAbsenceStatusLabel(absence.status as any);
-                    const typeLabel = getAbsenceTypeLabel(absence.type as any);
+                    const statusLabel = getAbsenceStatusLabel(absence.status);
+                    const typeLabel = getAbsenceTypeLabel(absence.type);
 
                     // Get emoji based on type
-                    const typeEmoji =
-                      absence.type === 'vacation' ? '🏖️' :
-                      absence.type === 'sick' ? '🤒' :
-                      absence.type === 'overtime_comp' ? '⏰' :
-                      absence.type === 'unpaid' ? '📅' : '📋';
+                    const typeEmoji = getAbsenceTypeEmoji(absence.type);
 
                     return (
                       <div

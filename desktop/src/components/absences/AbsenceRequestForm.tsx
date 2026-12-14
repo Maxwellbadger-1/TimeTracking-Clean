@@ -18,6 +18,7 @@ import {
   formatOvertimeHours,
 } from '../../utils';
 import { splitDateRangeByYear, findVacationShortfall, type YearDemand } from '../../utils/vacationYearSplit';
+import type { AbsenceType } from '../../types';
 
 interface AbsenceRequestFormProps {
   isOpen: boolean;
@@ -32,7 +33,7 @@ export function AbsenceRequestForm({ isOpen, onClose }: AbsenceRequestFormProps)
 
   // Form state
   const [selectedUserId, setSelectedUserId] = useState<number>(user?.id || 0);
-  const [type, setType] = useState<'vacation' | 'sick' | 'unpaid' | 'overtime_comp'>('vacation');
+  const [type, setType] = useState<AbsenceType>('vacation');
   const [startDate, setStartDate] = useState(getTodayDate());
   const [endDate, setEndDate] = useState(getTodayDate());
   const [reason, setReason] = useState('');
@@ -251,8 +252,13 @@ export function AbsenceRequestForm({ isOpen, onClose }: AbsenceRequestFormProps)
         return 'Unbezahlter Urlaub';
       case 'overtime_comp':
         return 'Überstundenausgleich';
+      case 'special':
+        return 'Sonderurlaub';
     }
   };
+
+  /** Sonderurlaub wird vergeben (sofort genehmigt), alle anderen Arten werden beantragt. */
+  const submitLabel = type === 'special' ? 'Sonderurlaub eintragen' : `${getTypeLabel()} beantragen`;
 
   const getBalanceInfo = () => {
     if (type === 'vacation') {
@@ -319,6 +325,8 @@ export function AbsenceRequestForm({ isOpen, onClose }: AbsenceRequestFormProps)
             { value: 'sick', label: 'Krankmeldung' },
             { value: 'overtime_comp', label: 'Überstundenausgleich' },
             { value: 'unpaid', label: 'Unbezahlter Urlaub' },
+            // Nur Administratoren vergeben Sonderurlaub (der Server lehnt ihn für alle anderen ab)
+            ...(isAdmin ? [{ value: 'special', label: 'Sonderurlaub (bezahlt)' }] : []),
           ]}
           required
         />
@@ -357,6 +365,11 @@ export function AbsenceRequestForm({ isOpen, onClose }: AbsenceRequestFormProps)
                 <strong>Erforderlich:</strong> {requiredDays} {requiredDays === 1 ? 'Tag' : 'Tage'}
                 {type === 'overtime_comp' && ` (${requiredHours}h)`}
               </p>
+              {type === 'special' && (
+                <p className="text-sm text-blue-900 dark:text-blue-200 mt-1">
+                  <strong>Gutschrift:</strong> {formatOvertimeHours(requiredHours)} (Soll-Stunden der Tage nach Arbeitszeitmodell)
+                </p>
+              )}
               {type === 'vacation' &&
                 yearDemands !== null &&
                 yearDemands.filter((demand) => demand.days > 0).length > 1 && (
@@ -397,16 +410,31 @@ export function AbsenceRequestForm({ isOpen, onClose }: AbsenceRequestFormProps)
           behauptete. Mit dem Attribut entfaellt auch der tote `reasonError`-Zustand.
         */}
         <Textarea
-          label={type === 'sick' ? 'Grund (empfohlen)' : 'Grund'}
+          label={type === 'sick' ? 'Grund (empfohlen)' : type === 'special' ? 'Bemerkung (optional)' : 'Grund'}
           value={reason}
           onChange={(e) => setReason(e.target.value)}
           rows={3}
+          maxLength={1000}
           placeholder={
             type === 'sick'
               ? 'z.B. Erkältung, Grippe, ...'
+              : type === 'special'
+              ? 'Optional: z. B. Hochzeit, Umzug, Todesfall in der Familie …'
               : 'Optional: Begründung für den Antrag'
           }
         />
+
+        {/* Hinweis Sonderurlaub (nur Admins) */}
+        {type === 'special' && (
+          <div className="p-3 bg-teal-50 dark:bg-teal-900/20 rounded-lg">
+            <p className="text-sm text-teal-900 dark:text-teal-200">
+              ℹ️ Sonderurlaub wird sofort eingetragen und ist bezahlt: Jeder Tag wird mit den
+              Soll-Stunden laut Arbeitszeitmodell gutgeschrieben. Er wird nicht vom Urlaubskonto
+              abgezogen. Der Mitarbeiter wird benachrichtigt; Kollegen sehen im Teamkalender nur
+              „Abwesend", ohne Bemerkung.
+            </p>
+          </div>
+        )}
 
         {/* Auto-Approval Note for Sick Leave */}
         {type === 'sick' && (
@@ -435,10 +463,10 @@ export function AbsenceRequestForm({ isOpen, onClose }: AbsenceRequestFormProps)
             {createRequest.isPending ? (
               <>
                 <LoadingSpinner size="sm" className="mr-2" />
-                Beantragen...
+                {type === 'special' ? 'Eintragen...' : 'Beantragen...'}
               </>
             ) : (
-              `${getTypeLabel()} beantragen`
+              submitLabel
             )}
           </Button>
         </div>

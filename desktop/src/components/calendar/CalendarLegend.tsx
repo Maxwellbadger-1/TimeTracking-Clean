@@ -34,6 +34,16 @@ export function CalendarLegend() {
       borderColor: 'border-2 border-orange-200 dark:border-orange-800'
     },
     {
+      label: 'Sonderurlaub',
+      bgColor: 'bg-teal-100 dark:bg-teal-900/40',
+      borderColor: 'border-2 border-teal-200 dark:border-teal-800'
+    },
+    {
+      label: 'Abwesend',
+      bgColor: 'bg-slate-100 dark:bg-slate-800/60',
+      borderColor: 'border-2 border-slate-300 dark:border-slate-600'
+    },
+    {
       label: 'Feiertag',
       bgColor: 'bg-gray-200 dark:bg-gray-700',
       borderColor: 'border-2 border-gray-300 dark:border-gray-600'

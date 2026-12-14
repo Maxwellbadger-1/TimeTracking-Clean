@@ -230,6 +230,7 @@ export function AdminDashboard() {
                               {request.type === 'sick' && 'Krankmeldung'}
                               {request.type === 'unpaid' && 'Unbezahlter Urlaub'}
                               {request.type === 'overtime_comp' && 'Überstundenausgleich'}
+                              {request.type === 'special' && 'Sonderurlaub'}
                             </p>
                             <p className="text-sm text-gray-700 dark:text-gray-300 mt-1">
                               {formatDateDE(request.startDate)} - {formatDateDE(request.endDate)}

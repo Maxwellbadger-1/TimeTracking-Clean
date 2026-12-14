@@ -25,7 +25,7 @@ import {
   endOfWeek,
 } from 'date-fns';
 import { de } from 'date-fns/locale';
-import { getEventColor, getAbsenceTypeLabel, getAbsenceStatusLabel } from '../../utils/calendarUtils';
+import { getEventColor, getAbsenceTypeLabel, getAbsenceTypeEmoji, getAbsenceStatusLabel } from '../../utils/calendarUtils';
 import { formatHours } from '../../utils/timeUtils';
 import { LoadingSpinner } from '../ui/LoadingSpinner';
 import { useUIStore } from '../../store/uiStore';
@@ -134,7 +134,7 @@ export function TeamCalendar({
 
   // Group time entries by user and date
   const entriesByUserAndDay = useMemo(() => {
-    if (!allTimeEntries) return new Map();
+    if (!allTimeEntries) return new Map<number, Map<string, TimeEntry[]>>();
 
     const map = new Map<number, Map<string, TimeEntry[]>>();
     allTimeEntries.forEach((entry: TimeEntry) => {
@@ -304,24 +304,21 @@ export function TeamCalendar({
                     let colorClass = '';
 
                     if (absence) {
-                      const colors = getEventColor(absence.type as any);
+                      const colors = getEventColor(absence.type);
                       const isApproved = absence.status === 'approved';
                       const borderStyle = isApproved ? 'border-l-2' : 'border-l-2 border-dashed';
                       colorClass = `${colors.bg} ${colors.border} ${borderStyle}`;
-                      const typeLabel = getAbsenceTypeLabel(absence.type as any);
-                      const statusLabel = getAbsenceStatusLabel(absence.status as any);
+                      const typeLabel = getAbsenceTypeLabel(absence.type);
+                      const statusLabel = getAbsenceStatusLabel(absence.status);
                       cellContent = (
                         <div className={`w-full h-full ${colorClass} flex items-center justify-center`} title={`${typeLabel} (${statusLabel})`}>
                           <span className="text-xs">
-                            {absence.type === 'vacation' && '🏖️'}
-                            {absence.type === 'sick' && '🤒'}
-                            {absence.type === 'unpaid' && '📅'}
-                            {absence.type === 'overtime_comp' && '⏰'}
+                            {getAbsenceTypeEmoji(absence.type)}
                           </span>
                         </div>
                       );
                     } else if (entries.length > 0) {
-                      const totalHours = entries.reduce((sum: number, e: any) => sum + (e.hours || 0), 0);
+                      const totalHours = entries.reduce((sum: number, e: TimeEntry) => sum + (e.hours || 0), 0);
                       const colors = getEventColor('work');
                       colorClass = `${colors.bg} ${colors.text}`;
                       cellContent = (

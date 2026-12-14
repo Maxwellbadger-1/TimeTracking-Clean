@@ -51,6 +51,7 @@ const ABSENCE_TYPE_LABELS: Record<string, string> = {
   sick: 'Krankheit',
   unpaid: 'Unbezahlter Urlaub',
   overtime_comp: 'Überstundenausgleich',
+  special: 'Sonderurlaub',
 };
 
 const ABSENCE_STATUS_LABELS: Record<string, string> = {
