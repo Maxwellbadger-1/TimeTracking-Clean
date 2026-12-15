@@ -106,3 +106,9 @@ backups/
 
 # Rohdaten der D-1-Kontrastmessung (Phase 14.2, Plan 10) — erzeugt, ~2 MB
 desktop/tests/messungen/*-rohdaten.json
+
+# Datenbank-Kopien jeder Art (15.12.2026: vier solche Dateien standen im oeffentlichen Repo)
+*.db.backup
+*.db.backup-*
+*.db.local_backup_*
+*.db.backup_*

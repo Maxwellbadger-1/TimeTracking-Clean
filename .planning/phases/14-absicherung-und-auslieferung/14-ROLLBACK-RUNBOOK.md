@@ -1,5 +1,15 @@
 # 14-ROLLBACK-RUNBOOK — Rückweg für den Produktionslauf (Plan 14-08/14-09)
 
+> **⚠️ ÜBERHOLT (15.12.2026) — nicht mehr für den Ernstfall verwenden.** Gültige Anleitung:
+> [`docs/BACKUP.md`](../../../docs/BACKUP.md), Abschnitt „Wiederherstellen".
+> Zwei Befehle dieses Dokuments wären heute schädlich bzw. wirkungslos:
+> 1. Sicherung und `integrity_check` öffnen `production.db` per `new D(…, { readonly: true })`
+>    aus einem eigenen Prozess — seit den WAL-Vorfällen verboten (`.claude/CLAUDE.md`).
+> 2. Der `pm2 start` in Abschnitt 3 Schritt 5 setzt kein `JWT_SECRET` und liest
+>    `SESSION_SECRET` mit `cut -f2` statt `-f2-` — der Server startet so nicht
+>    (`JWT_SECRET` ist seit 05.09.2026 Pflicht).
+> Das Dokument bleibt als Protokoll des Produktionslaufs vom August 2026 stehen.
+
 **Erstellt:** 2026-08-23 (Plan 14-06)
 **Zweck (D8):** Ein ungetesteter Rollback-Plan ist kein Rollback-Plan. Dieser Abschnitt
 dokumentiert eine **tatsächlich lokal durchgeführte** Erprobung: Sicherung ziehen, Schaden

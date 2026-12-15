@@ -110,20 +110,12 @@ ssh -i .ssh/oracle_server.key ubuntu@129.159.8.19
 
 ---
 
-### `backup-db.sh` - Database Backup
+### Datensicherung
 
-```bash
-./scripts/production/backup-db.sh
-```
-
-Lädt Production Database herunter und speichert im `backups/` Verzeichnis mit Timestamp.
-
-**Output:**
-```
-📦 Backing up production database...
-✅ Backup successful: backups/database-20250115-120000.db
-📊 File size: 2.3M
-```
+Kein Skript in diesem Ordner. Sicherung, Prüfung, Verschlüsselung, Abholung durch den Mac mini
+und Wiederherstellung: [`docs/BACKUP.md`](../docs/BACKUP.md), Skripte unter `ops/backup/`.
+`backup-db.sh` wurde am 15.12.2026 entfernt — es holte `server/database.db`, auf dem Server
+eine leere 16-KB-Datei, und meldete dabei „Backup successful".
 
 ---
 
@@ -222,36 +214,11 @@ entfernt: Es stand in keinem crontab und keinem systemd-Timer, lief also nie —
 
 ---
 
-### `restore.sh` - Database Restore
+### Wiederherstellung
 
-```bash
-./scripts/database/restore.sh <backup-file>
-./scripts/database/restore.sh --list  # Liste aller Backups
-```
-
-**Safety Features:**
-- Pre-Restore Safety Backup
-- Integrity Verification
-- Automatic Rollback bei Fehler
-- Server-Running Check
-
-**Beispiel:**
-```bash
-# Liste anzeigen
-./scripts/database/restore.sh --list
-
-# Restore
-./scripts/database/restore.sh database-backup-2026-09-03_08-14-22.db
-```
-
-**Rollback bei Problemen:**
-```bash
-# Safety backup liegt in:
-backups/pre-restore/database_pre_restore_<timestamp>.db
-
-# Manueller Rollback
-cp backups/pre-restore/database_pre_restore_20250115_120000.db server/database.db
-```
+Siehe [`docs/BACKUP.md`](../docs/BACKUP.md), Abschnitt „Wiederherstellen". `restore.sh` wurde am
+15.12.2026 entfernt — es zielte auf `server/database.db` (nicht die Produktion) und suchte
+Sicherungen in `backups/daily|weekly|monthly`, die es nie gab.
 
 ---
 
@@ -287,39 +254,10 @@ cp backups/pre-restore/database_pre_restore_20250115_120000.db server/database.d
 
 ---
 
-### `sync-prod.sh` - Sync Production zu Dev
+### Sync Production zu Dev
 
-```bash
-./scripts/database/sync-prod.sh
-```
-
-**WICHTIG:** Überschreibt lokale Development Database mit Production-Daten!
-
-**Prozess:**
-1. SSH Connection Check
-2. Backup der aktuellen Dev DB
-3. Production DB Download
-4. Dev DB ersetzen
-5. Migration Scripts ausführen
-6. Data Integrity Check
-
-**Output:**
-```
-✅✅✅ SYNC COMPLETED SUCCESSFULLY ✅✅✅
-
-📊 Summary
-━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
-  Dev Database: ./database/development.db
-  Backup saved: ./database/backups/development_backup_20250115.db
-  Users: 18
-  Time Entries: 1247
-  Transactions: 523
-━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
-
-⚠️  IMPORTANT: This is production data!
-   - Do NOT commit this database
-   - Be careful when testing
-```
+`npm run sync-dev-db` (`scripts/sync-dev-db.sh`). Das frühere `scripts/database/sync-prod.sh`
+(seit 02.04.2026 als veraltet markiert, Pfad der alten 3-Tier-Struktur) wurde am 15.12.2026 entfernt.
 
 ---
 
@@ -481,14 +419,13 @@ ssh -i .ssh/oracle_server.key ubuntu@129.159.8.19 "ss -tulpn | grep :3000"
 ```bash
 ./scripts/production/deploy.sh           # Deployment
 ./scripts/production/connect.sh          # SSH
-./scripts/production/backup-db.sh        # DB Backup
 ```
 
 **Database Management:**
 ```bash
 # Backup erstellen: Admin → „Datenbank Backups" in der App (kein Skript)
-./scripts/database/restore.sh --list     # Backups anzeigen
-./scripts/database/sync-prod.sh          # Prod → Dev sync
+# Sicherung/Wiederherstellung: docs/BACKUP.md
+npm run sync-dev-db                       # Prod → Dev sync
 ```
 
 ---
