@@ -1,3 +1,4 @@
+import crypto from 'crypto';
 import fs from 'fs';
 import path from 'path';
 import Database from 'better-sqlite3';
@@ -107,6 +108,77 @@ function uniqueBackupPath(baseName: string): string {
   return candidate;
 }
 
+/** Endung der Begleitdatei, die zu jeder planmäßigen Sicherung geschrieben wird */
+export const MANIFEST_SUFFIX = '.manifest';
+
+/**
+ * Pfad der Begleitdatei zu einer Sicherung: `x.db` → `x.manifest`.
+ */
+function manifestPathFor(backupPath: string): string {
+  return backupPath.replace(/\.db$/, MANIFEST_SUFFIX);
+}
+
+/**
+ * Schreibt die Begleitdatei einer frischen Sicherung.
+ *
+ * WARUM (Plan .planning/quick/261215-bak-automatische-datensicherung): Die nächtliche
+ * Prüfung außerhalb des Serverprozesses (`ops/backup/server/timetracker-backup.sh`) stellt
+ * die Sicherung probeweise wieder her und vergleicht die Zeilenzahlen. Den Vergleichswert
+ * darf sie NICHT selbst aus `production.db` lesen — ein fremder Prozess auf der Live-Datei
+ * hat zweimal die WAL abgehängt (`.claude/CLAUDE.md`, „Produktionsdatenbank"). Deshalb zählt
+ * der Server selbst, über seine eigene Verbindung.
+ *
+ * Muss im selben synchronen Block wie `copyFileSync` laufen: Node ist einthreadig, und
+ * kein anderer Prozess schreibt in die Datei — zwischen Kopie und Zählung kann also keine
+ * Schreibung liegen, der Vergleich ist exakt. Nur lesende Zugriffe.
+ *
+ * Format zeilenweise statt JSON, weil auf dem Server kein `jq` installiert ist.
+ * Geschrieben wird erst nach `.tmp` und dann umbenannt — nie eine halbe Datei.
+ */
+function writeBackupManifest(backupPath: string): void {
+  const tables = (
+    db
+      .prepare(
+        "SELECT name FROM sqlite_master WHERE type = 'table' AND name NOT LIKE 'sqlite_%' ORDER BY name"
+      )
+      .all() as Array<{ name: string }>
+  ).map((row) => row.name);
+
+  // Tabellennamen stammen aus sqlite_master, nicht aus einer Eingabe; Bezeichner lassen sich
+  // nicht als Parameter binden, deshalb gequotet.
+  const counts = tables.map((name) => {
+    const quoted = `"${name.replace(/"/g, '""')}"`;
+    const row = db.prepare(`SELECT COUNT(*) AS c FROM ${quoted}`).get() as { c: number };
+    return { name, count: row.c };
+  });
+
+  let lastMigration = 'keine';
+  if (tables.includes('migrations')) {
+    const row = db.prepare('SELECT name FROM migrations ORDER BY id DESC LIMIT 1').get() as
+      | { name: string }
+      | undefined;
+    lastMigration = row?.name ?? 'keine';
+  }
+
+  const sha256 = crypto.createHash('sha256').update(fs.readFileSync(backupPath)).digest('hex');
+  const now = new Date();
+
+  const lines = [
+    'format=1',
+    `erstellt_unix=${Math.floor(now.getTime() / 1000)}`,
+    `erstellt_berlin=${formatDate(now, 'yyyy-MM-dd HH:mm:ss')}`,
+    `datei=${path.basename(backupPath)}`,
+    `sha256=${sha256}`,
+    `letzte_migration=${lastMigration}`,
+    ...counts.map(({ name, count }) => `tabelle ${name} ${count}`),
+  ];
+
+  const target = manifestPathFor(backupPath);
+  const tmp = `${target}.tmp`;
+  fs.writeFileSync(tmp, `${lines.join('\n')}\n`, { mode: 0o600 });
+  fs.renameSync(tmp, target);
+}
+
 /**
  * Create database backup
  * Returns: backup file path
@@ -119,11 +191,24 @@ export function createBackup(): string {
     const backupPath = uniqueBackupPath(`database-backup-${backupTimestamp()}`);
     const backupFilename = path.basename(backupPath);
 
-    // Force checkpoint to write WAL to main database
-    db.pragma('wal_checkpoint(TRUNCATE)');
+    // Force checkpoint to write WAL to main database.
+    //
+    // Das Ergebnis wird ausgewertet (15.12.2026): better-sqlite3 wirft bei einem blockierten
+    // Prüfpunkt nicht, sondern liefert busy=1. Bisher wurde danach trotzdem kopiert — die
+    // Kopie hätte dann still alles gefehlt, was nur in der WAL stand. Lieber eine sichtbar
+    // gescheiterte Sicherung als eine stillschweigend unvollständige.
+    // Der Prüfpunkt selbst bleibt unverändert: er ist der Rettungsweg bei abgehängter WAL.
+    const checkpoint = db.pragma('wal_checkpoint(TRUNCATE)') as Array<{ busy: number }>;
+    const outcome = Array.isArray(checkpoint) ? checkpoint[0] : undefined;
+    if (outcome && outcome.busy !== 0) {
+      throw new Error('WAL-Prüfpunkt blockiert (busy) — Sicherung abgebrochen, sie wäre unvollständig');
+    }
 
     // Copy database file
     fs.copyFileSync(DB_PATH, backupPath);
+
+    // Begleitdatei im selben synchronen Block (siehe writeBackupManifest)
+    writeBackupManifest(backupPath);
 
     console.log(`✅ Database backup created: ${backupFilename}`);
 
@@ -314,7 +399,10 @@ function cleanOldBackups(): void {
   ]) {
     try {
       for (const backup of listBackupFiles(prefix).slice(keep)) {
-        fs.unlinkSync(path.join(BACKUP_DIR, backup.filename));
+        const backupPath = path.join(BACKUP_DIR, backup.filename);
+        fs.unlinkSync(backupPath);
+        // Begleitdatei mitnehmen (gibt es nur bei planmäßigen Sicherungen ab 15.12.2026)
+        fs.rmSync(manifestPathFor(backupPath), { force: true });
         console.log(`🗑️  ${label} abgeräumt: ${backup.filename}`);
       }
     } catch (error) {
@@ -370,6 +458,7 @@ export function deleteBackup(backupFilename: string): void {
     }
 
     fs.unlinkSync(backupPath);
+    fs.rmSync(manifestPathFor(backupPath), { force: true });
     console.log(`✅ Backup deleted: ${backupFilename}`);
   } catch (error) {
     console.error('❌ Failed to delete backup:', error);
