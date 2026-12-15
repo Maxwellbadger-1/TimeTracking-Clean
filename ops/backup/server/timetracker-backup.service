@@ -1,0 +1,10 @@
+[Unit]
+Description=TimeTracker Sicherung prüfen und verschlüsseln (Test-Wiederherstellung, AES-256)
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=oneshot
+ExecStart=/usr/local/sbin/timetracker-backup
+Nice=10
+IOSchedulingClass=idle

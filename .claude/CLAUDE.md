@@ -16,6 +16,7 @@
 | WAS tut das System? | `PROJECT_SPEC.md` (Requirements, API, Datenmodell) |
 | Wann funktionierte es zuletzt? | `CHANGELOG.md` |
 | Umgebung, SSH, Deployment-Variablen | `ENV.md` |
+| Sicherung, Wiederherstellung, Mac-Abholung | `docs/BACKUP.md` (Skripte `ops/backup/`) |
 
 **„Core Docs"** = PROJECT_STATUS · ARCHITECTURE · PROJECT_SPEC · CHANGELOG · ENV.
 

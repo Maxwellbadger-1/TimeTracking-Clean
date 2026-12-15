@@ -1,0 +1,8 @@
+[Unit]
+Description=TimeTracker Sicherungs-Wachhund (Alter der Sicherung und der OneDrive-Ablage)
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=oneshot
+ExecStart=/usr/local/sbin/timetracker-backup-watchdog

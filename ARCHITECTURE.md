@@ -1663,22 +1663,28 @@ localhost:3000     database-staging.db    database-shared.db
   (`formatDate`). Dateien von vor dem 03.09.2026 tragen noch das alte UTC-ISO-Schema
   `database-backup-2026-09-02T21-33-37-052Z.db` — bei diesen liegt der Name in der
   Sommerzeit zwei Stunden vor der angezeigten Erstellzeit.
-- **Rotation:** `cleanOldBackups()` behält die **letzten 30** `database-backup-*.db`,
-  gemessen an `birthtime`. Kein daily/weekly/monthly.
+- **Rotation:** `cleanOldBackups()` behält die **letzten 30** `database-backup-*.db` (samt
+  `.manifest`), gemessen an `birthtime`. Die Langzeit-Staffelung liegt außerhalb der App (unten).
 
 **Zusätzlich vor jedem Deployment:** `deploy-server.yml` legt eigenständig
 `/home/ubuntu/databases/backups/production.predeploy_<YYYYMMDD_HHMMSS>.db` per `cp` an —
 unabhängig vom Scheduler und mit eigenem Namensschema.
 
-**Backup Verification:**
-- `PRAGMA integrity_check` läuft in `validateBackupIntegrity()` **vor einem Restore**,
-  nicht nach jedem Backup. Ein frisch erzeugtes Backup wird nicht automatisch geprüft.
-- Test restore monthly on development environment
+**Begleitdatei (seit 15.12.2026):** Zu jeder planmäßigen Sicherung schreibt `createBackup()`
+`<name>.manifest` — SHA-256 der Kopie, letzte Migration, Zeilenzahl jeder Tabelle. Gezählt über
+die eigene Verbindung im selben synchronen Block wie die Kopie, daher exakt. Ein blockierter
+Prüfpunkt (`busy != 0`) bricht die Sicherung ab, statt still eine unvollständige Kopie abzulegen.
 
-**Off-Site Backup:**
-- Über die App: Admin → „Datenbank Backups" → Download (`GET /api/backup/download/:filename`)
-- Ersatzweise `scp` gemäß `.claude/CLAUDE.md`
-- Encrypted with GPG (future enhancement)
+**Backup Verification + Off-Site (seit 15.12.2026, [`docs/BACKUP.md`](docs/BACKUP.md)):**
+- 02:30 systemd `timetracker-backup`: nimmt die neueste Sicherung mit Begleitdatei, prüft die
+  Prüfsumme, stellt sie per `VACUUM INTO` in eine Wegwerf-Datei wieder her (`integrity_check`,
+  `foreign_key_check`, Zeilen und Migration exakt gegen die Begleitdatei), verschlüsselt mit
+  gpg AES-256 und prüft die Entschlüsselung. Öffnet **nie** `production.db` (Pfadsperre).
+- 05:45 Mac mini (launchd) holt nur die verschlüsselte Datei über `ttbackup` (Forced Command
+  list/get/ack), prüft SHA-256, legt sie in OneDrive und lokal ab, bestätigt beim Server.
+- 09:45 Wachhund: ntfy-Push bei Sicherung > 26 h oder Bestätigung > 50 h.
+- Aufbewahrung: Server geprüft 14 + Monatserste 12; OneDrive 30 + Monatserste 24.
+- `validateBackupIntegrity()` prüft zusätzlich vor jedem Restore über die App.
 
 ---
 

@@ -1,0 +1,9 @@
+[Unit]
+Description=TimeTracker Sicherung jede Nacht (30 Min. nach der Server-Sicherung um 02:00)
+
+[Timer]
+OnCalendar=*-*-* 02:30:00 Europe/Berlin
+Persistent=true
+
+[Install]
+WantedBy=timers.target

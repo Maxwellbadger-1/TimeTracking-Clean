@@ -1,0 +1,9 @@
+[Unit]
+Description=TimeTracker Sicherungs-Wachhund täglich
+
+[Timer]
+OnCalendar=*-*-* 09:45:00 Europe/Berlin
+Persistent=true
+
+[Install]
+WantedBy=timers.target

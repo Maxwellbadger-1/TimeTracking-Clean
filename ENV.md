@@ -331,9 +331,7 @@ PROD_API_URL=http://129.159.8.19:3000
 **Used by:**
 - `scripts/production/deploy.sh`
 - `scripts/production/connect.sh`
-- `scripts/production/backup-db.sh`
 - `scripts/production/query-db*.sh`
-- `scripts/database/sync-prod.sh`
 
 **SSH Key Setup:**
 ```bash
@@ -365,6 +363,20 @@ und am 03.09.2026 entfernt wurde.
 
 **Used by:**
 - niemandem — der Backup-Zeitplan läuft im Serverprozess, nicht über crontab
+
+**Außerhalb der App (seit 15.12.2026)** — Prüfung, Verschlüsselung und Abholung durch den
+Mac mini. Keine Umgebungsvariablen; Konfiguration als Dateien auf dem Server:
+
+| Was | Wo |
+|---|---|
+| Prüfung + Verschlüsselung | systemd `timetracker-backup.timer` (02:30 Europe/Berlin) → `/usr/local/sbin/timetracker-backup` |
+| Wachhund | systemd `timetracker-backup-watchdog.timer` (09:45) |
+| Passphrase (AES-256) | `/etc/timetracker-backup/passphrase` (nur root) + Passwort-Manager |
+| ntfy-Adresse | `/etc/timetracker-backup/backup.conf` (`NTFY_URL=…`) |
+| Abholbenutzer | `ttbackup`, Forced Command `/usr/local/sbin/timetracker-backup-serve` |
+| Mac mini | launchd `de.timetracker.backup-abholung` (05:45), `~/.timetracker-backup/` |
+
+Vollständig: [`docs/BACKUP.md`](docs/BACKUP.md).
 
 > Die nächtliche Überstunden-Neuberechnung läuft **nicht** über crontab, sondern im
 > Serverprozess — siehe `scripts/README.md`.

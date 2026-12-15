@@ -423,7 +423,7 @@ geschlossen durch Plan 14-02, siehe `14-WR07-ENTSCHEIDUNG.md`.
 | Database | 🟢 Healthy | SQLite WAL mode, 48 MB |
 | Session Management | 🟢 Healthy | bcrypt + HttpOnly cookies |
 | WebSocket | 🟢 Healthy | Real-time sync active |
-| Backups | 🟢 Healthy | In-Process-Scheduler, täglich 02:00 Europe/Berlin, letzte 30 |
+| Backups | 🟡 Teilweise | 02:00 Sicherung + Begleitdatei (Server), 02:30 Test-Wiederherstellung + AES-256 (systemd, seit 15.12.2026), 09:45 Wachhund (ntfy). **Abholung durch den Mac mini noch nicht eingerichtet** — bis dahin liegen alle Kopien auf dem Server. `docs/BACKUP.md` |
 
 ### Desktop Apps
 | Platform | Status | Version | Details |
@@ -628,7 +628,7 @@ Rohausgaben unter `14-auslieferung-belege/`.
 | Input Validation | 🟢 Implemented | Centralized validation utils |
 | Rate Limiting | 🟢 Active | DoS protection enabled |
 | Data Encryption | 🟢 Active | HTTPS + TLS 1.3 |
-| Backup Security | 🟢 Secure | Encrypted backups |
+| Backup Security | 🟢 Secure | Kopien für außerhalb gpg AES-256 (Passphrase nur root + Passwort-Manager); Abholbenutzer `ttbackup` nur list/get/ack. Server-Kopien unverschlüsselt, nur root/ubuntu lesbar (bis 15.12.2026 stand hier fälschlich „Encrypted backups") |
 
 ### Compliance
 - ✅ **DSGVO (German GDPR):** Data stored in Frankfurt, Germany

@@ -9,6 +9,46 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### 🛡️ Added — Krisensichere Datensicherung (15.12.2026)
+
+**Anlass:** Prüfung der Sicherungen am 15.12.2026 — alle Kopien lagen auf derselben Platte
+wie die Live-Datenbank, Fehlschläge meldete niemand, Rückblick ≈ 4 Wochen. Plan und Belege:
+`.planning/quick/261215-bak-automatische-datensicherung/PLAN.md`. Anleitung: `docs/BACKUP.md`.
+
+- **Server (`backupService.ts`):** Jede Sicherung bekommt eine Begleitdatei `.manifest`
+  (SHA-256, letzte Migration, Zeilenzahl je Tabelle), gezählt über die eigene Verbindung im
+  selben synchronen Block wie die Kopie. Ein blockierter WAL-Prüfpunkt bricht Sicherung bzw.
+  Wiederherstellung ab, statt still eine unvollständige Kopie zu verwenden.
+- **Betrieb (`ops/backup/server/`):** systemd 02:30 — Prüfsumme, Test-Wiederherstellung per
+  `VACUUM INTO` in eine Wegwerf-Datei mit exaktem Zeilen- und Migrationsvergleich, gpg AES-256
+  mit Entschlüsselungsprobe, Aufbewahrung 14 + Monatserste 12; Wachhund 09:45; ntfy bei jedem
+  Fehler. Öffnet nie `production.db` (Pfadsperre, auch gegen Symlinks). Abholbenutzer
+  `ttbackup` mit Forced Command (nur list/get/ack, keine Weiterleitung).
+- **Mac mini (`ops/backup/mac/`):** launchd 05:45 holt nur die verschlüsselte Datei, prüft
+  SHA-256, legt sie in OneDrive (30 + Monatserste 24) und lokal ab, bestätigt beim Server.
+  Getrennt von der DPolG-Abholung.
+- **Getestet nur mit Kopien:** 8 Unit-Tests; 20/20 Sandbox-Prüfungen auf dem Server
+  (9 Fehlerfälle, Live-DB nachweislich unverändert, 13/13 Alarme zugestellt); Abholung über
+  echtes sshd mit temporärem Schlüssel (danach entfernt).
+
+### 🐛 Fixed — Sicherung und Wiederherstellung (15.12.2026)
+
+1. **Wiederherstellung über die App ließ Migrationen aus.** Gemessen: Sicherung von vor
+   Migration 016 eingespielt → Sonderurlaub vom CHECK abgewiesen, Oberfläche meldete „Kein
+   Neustart nötig". `restoreBackup()` führt jetzt `runMigrations()` und den Kettenriegel-Reset
+   aus; scheitert eine Migration, wird der Stand davor zurückgespielt — dabei wird die WAL der
+   verworfenen Datenbank nicht mehr auf die Sicherheitskopie angewendet.
+2. **Predeploy-Kopie bei laufendem Server entfernt** (`deploy-server.yml`). Nachweislich
+   unvollständig (1412 statt 1413 `audit_log`-Zeilen gegenüber der `stopped`-Kopie 5 Min.
+   später). Die vollständige Sicherung nach `pm2 stop` bleibt. Falscher Sicherungspfad in der
+   Migrations-Fehlermeldung korrigiert.
+3. **Veraltete Skripte entfernt:** `scripts/production/backup-db.sh` (holte eine leere
+   16-KB-Datei und meldete Erfolg), `scripts/database/restore.sh`, `scripts/database/sync-prod.sh`,
+   `server/scripts/sync-prod-to-staging.sh`. `14-ROLLBACK-RUNBOOK.md` als überholt markiert.
+4. **Vier Datenbankdateien aus dem öffentlichen Repo genommen** (`git rm --cached`, lokal und
+   auf dem Server unter `databases/backups/repo-altbestand-20261215/` erhalten). Die Historie
+   enthält sie weiterhin.
+
 ### ✨ Added — Sonderurlaub (Server 14.12.2026, App mit v1.9.5)
 
 **Anforderung:** Administratoren vergeben Sonderurlaub mit optionaler Bemerkung. Bezahlt;

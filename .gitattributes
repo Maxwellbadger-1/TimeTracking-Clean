@@ -1,0 +1,2 @@
+# Betriebsskripte laufen auf Linux (Server) und macOS (Mac mini): immer LF, auch bei core.autocrlf=true
+ops/backup/** text eol=lf
