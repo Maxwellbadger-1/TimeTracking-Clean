@@ -52,6 +52,10 @@ if [ ! -f "$DIR/id_ed25519" ]; then
     ssh-keygen -q -t ed25519 -N "" -C "timetracker-backup-macmini" -f "$DIR/id_ed25519"
     echo "Neuer Abhol-Schlüssel erzeugt."
 fi
+# Öffentlichen Teil (nie den privaten) neben das Skript legen. Liegt das Skript im
+# iCloud-Ordner "TimeTracker-Backup-Mac", kommt er so auf dem Windows-PC an und wird dort
+# auf dem Server freigeschaltet — wie bei der DPolG-Abholung.
+cp "$DIR/id_ed25519.pub" "$QUELLE/mac-schluessel.pub" 2>/dev/null || true
 
 # 3. Nachtlauf um 05:45 (15 Min. nach der DPolG-Abholung) und nach jedem Start/Anmelden
 cat > "$PLIST" <<PLIST_EOF

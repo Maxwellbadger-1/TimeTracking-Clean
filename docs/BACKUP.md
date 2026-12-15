@@ -121,11 +121,14 @@ scp -i .ssh/oracle_server.key -r ops/backup/server ubuntu@129.159.8.19:/tmp/time
 ssh -i .ssh/oracle_server.key ubuntu@129.159.8.19 'sudo bash /tmp/timetracker-backup-install/install.sh'
 ```
 
-**Mac mini** (bash 3.2 genügt; unabhängig von der DPolG-Abholung `de.dpolg.backup-abholung`):
+**Mac mini** (bash 3.2 genügt; unabhängig von der DPolG-Abholung `de.dpolg.backup-abholung`).
+Übergabe wie bei DPolG über iCloud Drive, Ordner `TimeTracker-Backup-Mac` (Kopie von
+`ops/backup/mac/` plus `ANLEITUNG.txt`/`CLAUDE.md`):
 ```bash
-bash ops/backup/mac/install.sh          # optional: OneDrive-Ordner als Argument
+bash ~/Library/Mobile\ Documents/com~apple~CloudDocs/TimeTracker-Backup-Mac/install.sh   # optional: OneDrive-Ordner als Argument
 ```
-Das Skript gibt eine Zeile `restrict,command="/usr/local/sbin/timetracker-backup-serve" ssh-ed25519 …`
+Das Skript legt den öffentlichen Schlüssel als `mac-schluessel.pub` in diesen iCloud-Ordner und
+gibt außerdem die fertige Zeile `restrict,command="/usr/local/sbin/timetracker-backup-serve" ssh-ed25519 …`
 aus. Sie gehört auf dem Server nach `/var/lib/ttbackup/.ssh/authorized_keys`:
 ```bash
 echo 'restrict,command="/usr/local/sbin/timetracker-backup-serve" ssh-ed25519 AAAA… timetracker-backup-macmini' \
