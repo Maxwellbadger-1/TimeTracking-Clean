@@ -180,7 +180,7 @@ router.post(
   '/restore/:filename',
   requireAuth,
   requireAdmin,
-  (req: Request, res: Response<ApiResponse>) => {
+  async (req: Request, res: Response<ApiResponse>) => {
     try {
       const { filename } = req.params;
 
@@ -192,11 +192,13 @@ router.post(
         return;
       }
 
-      restoreBackup(filename);
+      // Seit 15.12.2026 async: restoreBackup() holt nach dem Hot-Swap die Migrationen nach.
+      // Ein Neustart ist deshalb nicht mehr nötig.
+      await restoreBackup(filename);
 
       res.json({
         success: true,
-        message: 'Database restored successfully. Please restart the server.',
+        message: 'Database restored successfully. Migrations applied, no restart required.',
       });
     } catch (error) {
       console.error('❌ Failed to restore backup:', error);

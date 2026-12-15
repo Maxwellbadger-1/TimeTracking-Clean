@@ -68,10 +68,16 @@ jobs:
             # neustartfähige Produktionsdatenbank (siehe .planning/debug/db-stabilisierung-20260818.md).
             #
             # Backups liegen jetzt einheitlich unter ~/databases/backups/.
-            echo "💾 Creating database backup..."
+            #
+            # Hier stand bis 15.12.2026 eine zweite Kopie per cp BEI LAUFENDEM SERVER
+            # (production.predeploy_*). Sie war nachweislich unvollstaendig: was nur in der
+            # WAL stand, fehlte ihr - gemessen predeploy_20261214_100828 mit 1412 audit_log-
+            # Zeilen gegen 1413 in der stopped-Kopie fuenf Minuten spaeter. Die vollstaendige
+            # Sicherung entsteht weiter unten nach "pm2 stop", VOR jedem Datenbankzugriff;
+            # zwischen hier und dort fasst nichts die Datenbank an (git, npm, tsc).
+            # Bestehende predeploy-Dateien bleiben liegen. Plan:
+            # .planning/quick/261215-bak-automatische-datensicherung/PLAN.md (B2)
             mkdir -p /home/ubuntu/databases/backups
-            cp /home/ubuntu/databases/production.db \
-               /home/ubuntu/databases/backups/production.predeploy_$(date +%Y%m%d_%H%M%S).db || true
 
             # Pull latest code
             echo "📥 Pulling latest code from GitHub..."
@@ -134,7 +140,8 @@ jobs:
             # Einmal-Migration (D-03) und hat seinen Zweck erfuellt: auf beiden Servern existiert
             # kein solcher Eintrag mehr - 09.1-NACHWEIS-PRODUKTION.md:215 und
             # 09.1-NACHWEIS-STAGING.md:165 belegen je "grep -c fix-overtime" = 0; der crontab
-            # traegt dort nur noch den woechentlichen sync-prod-to-staging.sh.
+            # traegt dort nur noch den woechentlichen sync-prod-to-staging.sh (Stand damals; seit
+            # dem Entfernen dieses toten Eintrags ist der crontab leer - gemessen 15.12.2026).
             # Er entfaellt ersatzlos statt gehaertet zu werden, weil "crontab -" den GESAMTEN
             # crontab durch stdin ersetzt: scheitert "crontab -l" oder filtert "grep -v" alles
             # weg, installiert der Schritt still einen leeren crontab, ohne dass der ||-Zweig
@@ -257,7 +264,7 @@ jobs:
             echo "🗄️  Running database migrations (server stopped)..."
             DATABASE_PATH=$DATABASE_PATH NODE_ENV=production npm run migrate:prod || {
               echo "❌ Migration failed! Deployment aborted."
-              echo "💡 Database backup available: server/database.backup.*.db"
+              echo "💡 Database backup available: $STOPPED_BACKUP"
               start_server
               exit 1
             }

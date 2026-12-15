@@ -172,3 +172,136 @@ describe('createBackup — Begleitdatei', () => {
     expect(manifeste.map((m) => m.replace(/\.manifest$/, '.db')).sort()).toEqual([...dbs].sort());
   });
 });
+
+/**
+ * Wiederherstellung über die App (Plan 261215-bak, Teil B1).
+ *
+ * Gemessen am 15.12.2026: Eine Sicherung von vor Migration 016 eingespielt → der Server lief
+ * auf dem alten Schema weiter (Sonderurlaub vom CHECK abgewiesen), obwohl die Oberfläche
+ * „Kein Neustart nötig" meldete. restoreBackup() holt die Migrationen jetzt selbst nach.
+ */
+describe('restoreBackup — Migrationen und Rollback', () => {
+  const aufraeumen: string[] = [];
+  const verbindungen: Array<() => void> = [];
+
+  afterEach(() => {
+    vi.restoreAllMocks();
+    for (const schliessen of verbindungen.splice(0)) schliessen();
+    vi.doUnmock('../database/migrationRunner.js');
+    vi.unstubAllEnvs();
+    vi.resetModules();
+    for (const dir of aufraeumen.splice(0)) {
+      fs.rmSync(dir, { recursive: true, force: true });
+    }
+  });
+
+  async function umgebung() {
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'tt-restore-'));
+    aufraeumen.push(dir);
+    const srv = path.join(dir, 'srv');
+    fs.mkdirSync(srv);
+    vi.stubEnv('DATABASE_PATH', path.join(dir, 'test.db'));
+    vi.spyOn(process, 'cwd').mockReturnValue(srv);
+    vi.resetModules();
+    const connection = await import('../database/connection.js');
+    const service = await import('./backupService.js');
+    verbindungen.push(() => connection.shutdownDatabase());
+    return { backupDir: path.join(dir, 'backups'), connection, service };
+  }
+
+  /** Alle Migrationen als angewendet verbuchen — wie auf einer Produktionsdatenbank */
+  function alleMigrationenVerbuchen(db: Database.Database) {
+    db.prepare(
+      `CREATE TABLE IF NOT EXISTS migrations (
+        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        name TEXT UNIQUE NOT NULL,
+        executed_at TEXT DEFAULT (datetime('now'))
+      )`
+    ).run();
+    const dir = path.join(__dirname, '..', 'database', 'migrations');
+    const namen = fs
+      .readdirSync(dir)
+      .filter((f) => f.endsWith('.ts') && !/\.(test|spec)\.ts$/.test(f) && !f.endsWith('.d.ts'))
+      .map((f) => f.replace(/\.ts$/, ''))
+      .sort();
+    const einfuegen = db.prepare('INSERT OR IGNORE INTO migrations (name) VALUES (?)');
+    for (const n of namen) einfuegen.run(n);
+    return namen;
+  }
+
+  const migrationen = (db: Database.Database) =>
+    (db.prepare('SELECT name FROM migrations ORDER BY id').all() as Array<{ name: string }>).map((r) => r.name);
+
+  it('holt nach dem Einspielen einer älteren Sicherung die fehlenden Migrationen nach', async () => {
+    const { backupDir, connection, service } = await umgebung();
+    const namen = alleMigrationenVerbuchen(connection.getDatabase());
+    const juengste = namen[namen.length - 1];
+
+    // Ältere Sicherung simulieren: Kopie, in der die jüngste Migration noch fehlt
+    const aktuell = service.createBackup();
+    const alt = path.join(backupDir, 'database-backup-2026-01-01_00-00-00.db');
+    fs.copyFileSync(aktuell, alt);
+    const kopie = new Database(alt);
+    kopie.prepare('DELETE FROM migrations WHERE name = ?').run(juengste);
+    kopie.pragma('wal_checkpoint(TRUNCATE)');
+    kopie.close();
+
+    await service.restoreBackup('database-backup-2026-01-01_00-00-00.db');
+
+    const nachher = migrationen(connection.getDatabase());
+    expect(nachher).toContain(juengste);
+    expect(nachher).toHaveLength(namen.length);
+    expect(connection.getDatabase().pragma('integrity_check', { simple: true })).toBe('ok');
+    expect(fs.readdirSync(backupDir).some((f) => f.startsWith('database-before-restore-'))).toBe(true);
+  });
+
+  it('spielt bei einer gescheiterten Migration den Stand vor der Wiederherstellung zurück', async () => {
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'tt-restore-'));
+    aufraeumen.push(dir);
+    const srv = path.join(dir, 'srv');
+    fs.mkdirSync(srv);
+    vi.stubEnv('DATABASE_PATH', path.join(dir, 'test.db'));
+    vi.spyOn(process, 'cwd').mockReturnValue(srv);
+    vi.resetModules();
+    vi.doMock('../database/migrationRunner.js', () => ({
+      runMigrations: vi.fn().mockRejectedValue(new Error('Migration absichtlich gescheitert')),
+    }));
+    const connection = await import('../database/connection.js');
+    const service = await import('./backupService.js');
+    verbindungen.push(() => connection.shutdownDatabase());
+
+    // Sicherung OHNE die Prüftabelle, danach die Prüftabelle im laufenden Stand anlegen
+    const sicherung = path.basename(service.createBackup());
+    const db = connection.getDatabase();
+    db.prepare('CREATE TABLE pruef (id INTEGER PRIMARY KEY, wert TEXT)').run();
+    for (let i = 0; i < 5; i++) db.prepare('INSERT INTO pruef (wert) VALUES (?)').run(`Zeile ${i}`);
+
+    await expect(service.restoreBackup(sicherung)).rejects.toThrow(/absichtlich gescheitert/);
+
+    // Der Stand VOR der Wiederherstellung ist wieder aktiv — samt der Zeilen, die nur er kannte
+    const nachher = connection.getDatabase();
+    expect((nachher.prepare('SELECT COUNT(*) AS c FROM pruef').get() as { c: number }).c).toBe(5);
+    expect(nachher.pragma('integrity_check', { simple: true })).toBe('ok');
+  });
+
+  it('bricht bei blockiertem Prüfpunkt ab, bevor irgendetwas angefasst wird', async () => {
+    const { backupDir, connection, service } = await umgebung();
+    const sicherung = path.basename(service.createBackup());
+    const db = connection.getDatabase();
+    db.prepare('CREATE TABLE pruef (id INTEGER PRIMARY KEY)').run();
+    db.prepare('INSERT INTO pruef DEFAULT VALUES').run();
+
+    const original = db.pragma.bind(db);
+    vi.spyOn(db, 'pragma').mockImplementation(((sql: string, options?: unknown) => {
+      if (sql.startsWith('wal_checkpoint')) return [{ busy: 1, log: 5, checkpointed: 3 }];
+      return original(sql, options as never);
+    }) as typeof db.pragma);
+
+    await expect(service.restoreBackup(sicherung)).rejects.toThrow(/nichts verändert/);
+    vi.restoreAllMocks();
+
+    expect(connection.getDatabase()).toBe(db); // dieselbe, nie geschlossene Verbindung
+    expect((db.prepare('SELECT COUNT(*) AS c FROM pruef').get() as { c: number }).c).toBe(1);
+    expect(fs.readdirSync(backupDir).some((f) => f.startsWith('database-before-restore-'))).toBe(false);
+  });
+});

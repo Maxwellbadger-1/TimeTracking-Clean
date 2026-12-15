@@ -2,7 +2,9 @@ import crypto from 'crypto';
 import fs from 'fs';
 import path from 'path';
 import Database from 'better-sqlite3';
-import db, { reconnectDatabase } from '../database/connection.js';
+import db, { reconnectDatabase, getDatabase } from '../database/connection.js';
+import { runMigrations } from '../database/migrationRunner.js';
+import { resetStaleChainGuardSuspension } from './workPeriodService.js';
 import { databaseConfig } from '../config/database.js';
 import { formatDate } from '../utils/timezone.js';
 
@@ -297,7 +299,7 @@ function validateBackupIntegrity(backupPath: string): boolean {
  * HOT-SWAP: No server restart required!
  * WARNING: This will overwrite the current database!
  */
-export function restoreBackup(backupFilename: string): void {
+export async function restoreBackup(backupFilename: string): Promise<void> {
   // Der Rollback braucht beides: den Pfad der Sicherheitskopie und die Information, ob
   // die Datenbankdatei überhaupt schon angefasst wurde. Scheitert der Vorgang vor
   // `db.close()`, ist nichts passiert und ein Rollback wäre nur ein unnötiger Dateitausch.
@@ -324,8 +326,15 @@ export function restoreBackup(backupFilename: string): void {
     const safetyBackupFilename = path.basename(safetyBackupPath);
 
     console.log('💾 Creating safety backup...');
-    // Force checkpoint to ensure WAL is written
-    db.pragma('wal_checkpoint(TRUNCATE)');
+    // Force checkpoint to ensure WAL is written.
+    // Ausgewertet wie in createBackup(): Bei busy fehlte der Sicherheitskopie der WAL-Inhalt —
+    // und die Datenbank würde danach trotzdem überschrieben. Abbruch, solange noch nichts
+    // angefasst ist (databaseTouched ist hier noch false, es gibt nichts zurückzurollen).
+    const checkpoint = db.pragma('wal_checkpoint(TRUNCATE)') as Array<{ busy: number }>;
+    const outcome = Array.isArray(checkpoint) ? checkpoint[0] : undefined;
+    if (outcome && outcome.busy !== 0) {
+      throw new Error('WAL-Prüfpunkt blockiert (busy) — Wiederherstellung abgebrochen, nichts verändert');
+    }
     fs.copyFileSync(DB_PATH, safetyBackupPath);
     console.log(`✅ Safety backup created: ${safetyBackupFilename}`);
 
@@ -338,11 +347,28 @@ export function restoreBackup(backupFilename: string): void {
 
     // Step 4: Replace database file
     console.log('📋 Replacing database file...');
+    // Eine nach dem Schließen liegengebliebene WAL gehört zur ALTEN Datenbank und würde beim
+    // Öffnen auf die eingespielte Sicherung angewendet. Sie ist leer bzw. bedeutungslos: der
+    // Prüfpunkt in Step 2 war erfolgreich (sonst Abbruch), und zwischen Step 2 und Step 3
+    // liegt keine Schreibung (synchroner Code). Ihr Inhalt steckt in der Sicherheitskopie.
+    fs.rmSync(`${DB_PATH}-wal`, { force: true });
+    fs.rmSync(`${DB_PATH}-shm`, { force: true });
     fs.copyFileSync(backupPath, DB_PATH);
 
     // Step 5: Hot-swap - reopen database connection
     console.log('🔄 Reconnecting to database...');
     reconnectDatabase();
+
+    // Step 6: Was der Serverstart nach dem Öffnen tut, muss auch hier passieren (15.12.2026).
+    // Eine Sicherung kann älter sein als der laufende Code. Ohne diesen Schritt lief der
+    // Server nach dem Hot-Swap auf dem alten Schema weiter, bis jemand neu startete —
+    // gemessen: Sicherung vor Migration 016 eingespielt → Sonderurlaub vom CHECK abgewiesen,
+    // obwohl die Oberfläche „Kein Neustart nötig" meldete. Reihenfolge wie in server.ts:
+    // erst runMigrations(), dann den Kettenriegel zurücksetzen (die Tabelle entsteht erst in
+    // Migration 013). Scheitert eine Migration, greift der Rollback unten.
+    console.log('🗄️  Running migrations on restored database...');
+    await runMigrations(getDatabase());
+    resetStaleChainGuardSuspension();
 
     console.log(`✅ Database restored from: ${backupFilename}`);
     console.log('✅ HOT-SWAP complete - No server restart required!');
@@ -355,7 +381,20 @@ export function restoreBackup(backupFilename: string): void {
       // von Hand eingreift. Bis zum 04.09.2026 stand hier nur ein Kommentar.
       try {
         console.log('⏪ Rollback: Sicherheitskopie wird zurückgespielt...');
+        // Seit dem Migrationsschritt (Step 6) kann die eingespielte Datenbank hier GEÖFFNET
+        // sein und eine eigene WAL tragen. Würde die Sicherheitskopie darüberkopiert, während
+        // diese WAL noch liegt, spielte SQLite sie beim Öffnen auf die Sicherheitskopie ein.
+        // Deshalb erst schließen (SQLite schreibt die WAL zurück und entfernt sie), dann
+        // übrig gebliebene Begleitdateien der verworfenen Datenbank entfernen. Kein anderer
+        // Prozess hält die Datei — die Verbindung dieses Prozesses war die einzige.
+        try {
+          getDatabase().close();
+        } catch {
+          // Keine offene Verbindung (z. B. scheiterte schon das Öffnen) — nichts zu schließen
+        }
         fs.copyFileSync(safetyBackupPath, DB_PATH);
+        fs.rmSync(`${DB_PATH}-wal`, { force: true });
+        fs.rmSync(`${DB_PATH}-shm`, { force: true });
         reconnectDatabase();
         console.log(`✅ Rollback erfolgreich — Stand vor dem Restore ist wieder aktiv.`);
       } catch (rollbackError) {
