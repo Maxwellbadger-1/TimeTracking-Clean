@@ -14,10 +14,10 @@ Muster übernommen aus dem DPolG-Buchungssystem (`DPolG Booking/docs/BACKUP.md`)
                               foreign_key_check, Zeilen + Migration exakt) -> AES-256 (gpg)
                               mit Entschlüsselungsprobe -> Ablage lokal + zur Abholung
 05:45  Mac mini (launchd)     holt die verschlüsselte Kopie per SSH (Benutzer ttbackup,
-                              nur list/get/ack) -> OneDrive/TimeTracker-Backups
+                              nur list/get/ack) -> iCloud Drive/TimeTracker-Backups
                               + ~/TimeTracker-Backups -> bestätigt beim Server
 09:45  Server (systemd)       Wachhund: Push (ntfy), wenn Sicherung > 26 h oder
-                              OneDrive-Bestätigung > 50 h alt; sonntags "alles in Ordnung"
+                              iCloud-Bestätigung > 50 h alt; sonntags "alles in Ordnung"
 ```
 
 **Die Live-Datenbank öffnet nur der Serverprozess.** Der systemd-Dienst arbeitet
@@ -29,7 +29,7 @@ ausschließlich auf der fertigen Sicherungsdatei und bricht ab, sobald ein Pfad 
 | Server `/home/ubuntu/TimeTracking-Clean/backups/` | `database-backup-*.db` + `.manifest` (App, Wiederherstellen über die Oberfläche) | letzte 30 |
 | Server `/var/backups/timetracker/lokal/` | `timetracker_*.db` + `.manifest`, geprüft, unverschlüsselt, nur root | 14 + Monatserste 12 Monate |
 | Server `/var/backups/timetracker/extern/` | `timetracker_*.tar.gpg` + `.sha256` zur Abholung | 7 |
-| OneDrive `TimeTracker-Backups/` | `timetracker_*.tar.gpg` | 30 + Monatserste 24 Monate |
+| iCloud Drive `TimeTracker-Backups/` (auch auf jedem anderen mit iCloud verbundenen Rechner) | `timetracker_*.tar.gpg` | 30 + Monatserste 24 Monate |
 | Mac `~/TimeTracker-Backups/` | `timetracker_*.tar.gpg` | 14 |
 | Server `/home/ubuntu/databases/backups/` | `production.stopped_*` (bei jedem Deployment, Server gestoppt) | siehe `deploy-server.yml` |
 
@@ -37,7 +37,7 @@ Eine Sicherung ist rund 2 MB groß (Stand Dez. 2026). Dateinamen tragen die **UT
 Prüflaufs (`timetracker_2026-12-16_0130` = 02:30 Uhr deutscher Winterzeit).
 
 **Passphrase:** `/etc/timetracker-backup/passphrase` (nur root) **und im Passwort-Manager**.
-Ohne sie sind die Kopien in OneDrive wertlos.
+Ohne sie sind die Kopien in iCloud Drive wertlos.
 **ntfy-Adresse:** `/etc/timetracker-backup/backup.conf` (in der ntfy-App abonnieren).
 
 ## Prüfen
@@ -46,7 +46,7 @@ Ohne sie sind die Kopien in OneDrive wertlos.
 ssh -i .ssh/oracle_server.key ubuntu@129.159.8.19
 sudo cat /var/backups/timetracker/status/letzte_sicherung   # letzte erfolgreiche Prüfung
 sudo cat /var/backups/timetracker/status/letzter_fehler     # nur vorhanden nach Fehler
-sudo cat /var/lib/ttbackup/letzte_abholung                  # letzte OneDrive-Bestätigung
+sudo cat /var/lib/ttbackup/letzte_abholung                  # letzte iCloud-Bestätigung
 journalctl -u timetracker-backup -n 50                      # Log der letzten Läufe
 systemctl list-timers 'timetracker-*'
 ```
@@ -92,7 +92,7 @@ curl -s http://localhost:3000/api/health
 
 Danach Funktionstest in der App (Anmeldung, Zeitbuchung, Überstunden).
 
-### 3. Aus OneDrive (Server verloren)
+### 3. Aus iCloud Drive (Server verloren)
 
 1. Datei entschlüsseln (Mac: `brew install gnupg`; Windows: Git Bash bringt gpg mit):
    ```bash
@@ -125,7 +125,7 @@ ssh -i .ssh/oracle_server.key ubuntu@129.159.8.19 'sudo bash /tmp/timetracker-ba
 Übergabe wie bei DPolG über iCloud Drive, Ordner `TimeTracker-Backup-Mac` (Kopie von
 `ops/backup/mac/` plus `ANLEITUNG.txt`/`CLAUDE.md`):
 ```bash
-bash ~/Library/Mobile\ Documents/com~apple~CloudDocs/TimeTracker-Backup-Mac/install.sh   # optional: OneDrive-Ordner als Argument
+bash ~/Library/Mobile\ Documents/com~apple~CloudDocs/TimeTracker-Backup-Mac/install.sh   # optional: anderer Basisordner als Argument
 ```
 Das Skript legt den öffentlichen Schlüssel als `mac-schluessel.pub` in diesen iCloud-Ordner und
 gibt außerdem die fertige Zeile `restrict,command="/usr/local/sbin/timetracker-backup-serve" ssh-ed25519 …`

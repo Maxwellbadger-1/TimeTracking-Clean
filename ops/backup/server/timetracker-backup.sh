@@ -13,7 +13,7 @@
 # Prüfsumme gegen Begleitdatei -> Test-Wiederherstellung (VACUUM INTO in eine
 # Wegwerf-Datei) mit integrity_check, foreign_key_check, exaktem Zeilen- und
 # Migrationsvergleich -> verschlüsselte Kopie (AES-256, gpg) mit Entschlüsselungsprobe ->
-# Ablage lokal und zur Abholung (Mac mini -> OneDrive) -> Aufräumen -> Statusdatei.
+# Ablage lokal und zur Abholung (Mac mini -> iCloud Drive) -> Aufräumen -> Statusdatei.
 # Jeder Fehler bricht ab und löst einen Push-Alarm aus.
 #
 # Installiert als /usr/local/sbin/timetracker-backup, gestartet von timetracker-backup.timer.

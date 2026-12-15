@@ -1,5 +1,5 @@
 #!/bin/bash
-# Holt die verschlüsselten TimeTracker-Sicherungen vom Server und legt sie in OneDrive ab
+# Holt die verschlüsselten TimeTracker-Sicherungen vom Server und legt sie in iCloud Drive ab
 # (plus zweite Kopie unter ~/TimeTracker-Backups). Bestätigt die neueste Ablage beim
 # Server, dessen Wachhund sonst nach 50 Stunden Alarm schlägt.
 #
@@ -16,8 +16,8 @@ LOKAL="${TT_MAC_LOKAL:-$HOME/TimeTracker-Backups}"
 TMP="$DIR/tmp"
 MUSTER='^timetracker_[0-9]{4}-[0-9]{2}-[0-9]{2}_[0-9]{4}\.tar\.gpg$'
 
-KEEP_ONEDRIVE_TAGE=30      # die letzten 30 Sicherungen ...
-KEEP_ONEDRIVE_MONATE=24    # ... plus die erste jedes Monats für 2 Jahre
+KEEP_CLOUD_TAGE=30      # die letzten 30 Sicherungen ...
+KEEP_CLOUD_MONATE=24    # ... plus die erste jedes Monats für 2 Jahre
 KEEP_LOKAL_TAGE=14
 
 exec >>"$LOG" 2>&1
@@ -81,15 +81,15 @@ while read -r hash name; do
     rm -f "$TMP/$name"
 done < "$TMP/liste"
 
-# Nur bestätigen, was nachweislich unverändert in OneDrive liegt
+# Nur bestätigen, was nachweislich unverändert in iCloud Drive liegt
 erwartet=$(awk -v n="$neueste" '{ sub(/^\*/, "", $2); if ($2 == n) print $1 }' "$TMP/liste")
 if [ "$(sha "$ZIEL/$neueste")" != "$erwartet" ]; then
-    echo "Datei in OneDrive weicht ab: $neueste"
+    echo "Datei in iCloud Drive weicht ab: $neueste"
     exit 1
 fi
 server ack "$neueste"
 echo "bestätigt: $neueste"
 
-aufraeumen "$ZIEL" "$KEEP_ONEDRIVE_TAGE" "$KEEP_ONEDRIVE_MONATE"
+aufraeumen "$ZIEL" "$KEEP_CLOUD_TAGE" "$KEEP_CLOUD_MONATE"
 aufraeumen "$LOKAL" "$KEEP_LOKAL_TAGE" 0
 echo "=== $(date '+%F %T') fertig"

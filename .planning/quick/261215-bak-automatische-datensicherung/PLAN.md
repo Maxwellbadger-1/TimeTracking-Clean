@@ -1,6 +1,7 @@
 # PLAN — Automatische, krisensichere Datensicherung (Muster DPolG)
 
 **Erstellt:** 2026-12-15 · **Status:** umgesetzt am 15.12.2026 (Teil A und B; offen nur der Schritt am Mac mini, A6.4)
+**Nachtrag 15.12.2026 (Anwender):** Ablageziel auf dem Mac ist **iCloud Drive** statt OneDrive. Wo unten „OneDrive" steht, gilt iCloud Drive (`~/Library/Mobile Documents/com~apple~CloudDocs/TimeTracker-Backups`).
 **Anlass:** Prüfung der Sicherungen am 15.12.2026 (Befunde unten in Abschnitt 1).
 **Vorlage:** `DPolG Booking/ops/backup/` und `DPolG Booking/docs/BACKUP.md` (vollständig gelesen,
 Stand 15.12.2026). Übernommen wird das Muster, nicht der Code 1:1 — DPolG sichert PostgreSQL per

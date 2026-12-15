@@ -1681,9 +1681,9 @@ Prüfpunkt (`busy != 0`) bricht die Sicherung ab, statt still eine unvollständi
   `foreign_key_check`, Zeilen und Migration exakt gegen die Begleitdatei), verschlüsselt mit
   gpg AES-256 und prüft die Entschlüsselung. Öffnet **nie** `production.db` (Pfadsperre).
 - 05:45 Mac mini (launchd) holt nur die verschlüsselte Datei über `ttbackup` (Forced Command
-  list/get/ack), prüft SHA-256, legt sie in OneDrive und lokal ab, bestätigt beim Server.
+  list/get/ack), prüft SHA-256, legt sie in iCloud Drive und lokal ab, bestätigt beim Server.
 - 09:45 Wachhund: ntfy-Push bei Sicherung > 26 h oder Bestätigung > 50 h.
-- Aufbewahrung: Server geprüft 14 + Monatserste 12; OneDrive 30 + Monatserste 24.
+- Aufbewahrung: Server geprüft 14 + Monatserste 12; iCloud Drive 30 + Monatserste 24.
 - `validateBackupIntegrity()` prüft zusätzlich vor jedem Restore über die App.
 
 ---

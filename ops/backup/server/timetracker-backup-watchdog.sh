@@ -1,6 +1,6 @@
 #!/bin/bash
 # Täglicher Wachhund: meldet per Push, wenn die letzte erfolgreiche Sicherung oder
-# die letzte bestätigte OneDrive-Ablage durch den Mac mini zu alt ist.
+# die letzte bestätigte iCloud-Ablage durch den Mac mini zu alt ist.
 # Sonntags kommt zusätzlich eine kurze "alles in Ordnung"-Meldung.
 #
 # Installiert als /usr/local/sbin/timetracker-backup-watchdog, gestartet von
@@ -39,10 +39,10 @@ if [ -f "$ABHOLUNG" ]; then
     a_zeit=$(cut -f1 "$ABHOLUNG")
     a_name=$(cut -f2 "$ABHOLUNG")
     a_alter=$(alter_std "$a_zeit")
-    (( a_alter > MAX_ABHOLUNG_STD )) && probleme+=("Der Mac mini hat seit $a_alter Stunden keine Sicherung mehr in OneDrive bestätigt (zuletzt $a_name). Log auf dem Mac: ~/.timetracker-backup/abholung.log")
+    (( a_alter > MAX_ABHOLUNG_STD )) && probleme+=("Der Mac mini hat seit $a_alter Stunden keine Sicherung mehr in iCloud Drive bestätigt (zuletzt $a_name). Log auf dem Mac: ~/.timetracker-backup/abholung.log")
 else
     a_alter="-"; a_name="keine"
-    probleme+=("Der Mac mini hat noch nie eine Sicherung in OneDrive bestätigt.")
+    probleme+=("Der Mac mini hat noch nie eine Sicherung in iCloud Drive bestätigt.")
 fi
 
 if (( ${#probleme[@]} > 0 )); then
@@ -53,6 +53,6 @@ fi
 
 if [ "$(date +%u)" = 7 ]; then
     notify "TimeTracker Sicherung: alles in Ordnung" low white_check_mark \
-        "Server: $s_name (vor $s_alter Std., Test-Wiederherstellung ok). OneDrive: $a_name (vor $a_alter Std.)."
+        "Server: $s_name (vor $s_alter Std., Test-Wiederherstellung ok). iCloud: $a_name (vor $a_alter Std.)."
 fi
-echo "ok: Sicherung $s_name, OneDrive $a_name"
+echo "ok: Sicherung $s_name, iCloud $a_name"

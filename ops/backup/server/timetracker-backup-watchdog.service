@@ -1,5 +1,5 @@
 [Unit]
-Description=TimeTracker Sicherungs-Wachhund (Alter der Sicherung und der OneDrive-Ablage)
+Description=TimeTracker Sicherungs-Wachhund (Alter der Sicherung und der iCloud-Ablage)
 After=network-online.target
 Wants=network-online.target
 

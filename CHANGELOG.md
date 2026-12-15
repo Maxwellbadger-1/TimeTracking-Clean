@@ -25,7 +25,7 @@ wie die Live-Datenbank, Fehlschläge meldete niemand, Rückblick ≈ 4 Wochen. P
   Fehler. Öffnet nie `production.db` (Pfadsperre, auch gegen Symlinks). Abholbenutzer
   `ttbackup` mit Forced Command (nur list/get/ack, keine Weiterleitung).
 - **Mac mini (`ops/backup/mac/`):** launchd 05:45 holt nur die verschlüsselte Datei, prüft
-  SHA-256, legt sie in OneDrive (30 + Monatserste 24) und lokal ab, bestätigt beim Server.
+  SHA-256, legt sie in iCloud Drive (30 + Monatserste 24) und lokal ab, bestätigt beim Server.
   Getrennt von der DPolG-Abholung.
 - **Getestet nur mit Kopien:** 8 Unit-Tests; 20/20 Sandbox-Prüfungen auf dem Server
   (9 Fehlerfälle, Live-DB nachweislich unverändert, 13/13 Alarme zugestellt); Abholung über

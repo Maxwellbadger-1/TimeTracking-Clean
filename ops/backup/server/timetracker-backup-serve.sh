@@ -6,7 +6,7 @@
 # Erlaubt nur:
 #   list         -> "sha256  dateiname" je verschlüsselter Sicherung
 #   get <datei>  -> Inhalt einer verschlüsselten Sicherung
-#   ack <datei>  -> meldet, dass <datei> sicher in OneDrive liegt
+#   ack <datei>  -> meldet, dass <datei> sicher in iCloud Drive liegt
 # Unverschlüsselte Daten sind für diesen Benutzer nicht lesbar.
 set -euo pipefail
 
@@ -36,7 +36,7 @@ case "${befehl:-}" in
     ack)
         pruefe_name
         printf '%s\t%s\n' "$(date -u +%FT%TZ)" "$datei" > "$ABHOLUNG"
-        logger -t timetracker-backup-serve "Bestätigt in OneDrive: $datei" || true
+        logger -t timetracker-backup-serve "Bestätigt in iCloud Drive: $datei" || true
         ;;
     *)
         echo "Erlaubt sind nur: list, get <datei>, ack <datei>" >&2

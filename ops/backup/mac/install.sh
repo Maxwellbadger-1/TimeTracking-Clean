@@ -3,9 +3,9 @@
 # Idempotent. Unabhängig von der DPolG-Abholung (eigenes Label, eigener Ordner, eigener
 # Schlüssel, eigener Server-Benutzer).
 #
-# Aufruf im Terminal (optional mit dem OneDrive-Ordner als Argument):
+# Ziel ist iCloud Drive (Entscheidung des Anwenders vom 15.12.2026 — nicht OneDrive).
+# Aufruf im Terminal (optional mit einem anderen Basisordner als Argument):
 #   bash install.sh
-#   bash install.sh "$HOME/Library/CloudStorage/OneDrive-Persönlich"
 set -euo pipefail
 
 QUELLE=$(cd "$(dirname "$0")" && pwd)
@@ -17,29 +17,16 @@ SERVER=ttbackup@129.159.8.19
 # (SHA256:Xao2FrtSNkcTGMMCc2JYBxiRyf6fY/LyU854NYiAmwU, gelesen am 15.12.2026)
 HOSTKEY='129.159.8.19 ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAINmYEeJORXPzg4tlpb7P9b0dmA9lM1Iaq9dPw8wUU5dW'
 
-# 1. OneDrive-Ordner finden
-LISTE="$(mktemp -t timetracker-onedrive)"
-if [ $# -ge 1 ]; then
-    ONEDRIVE=$1
-else
-    ls -d "$HOME"/Library/CloudStorage/OneDrive* 2>/dev/null > "$LISTE" || true
-    anzahl=$(grep -c . "$LISTE" || true)
-    if [ "$anzahl" -eq 1 ]; then
-        ONEDRIVE=$(cat "$LISTE")
-    elif [ "$anzahl" -gt 1 ] && grep -iqE 'personal|pers' "$LISTE"; then
-        ONEDRIVE=$(grep -iE 'personal|pers' "$LISTE" | head -1)
-    else
-        echo "OneDrive-Ordner nicht eindeutig gefunden. Gefunden:"
-        cat "$LISTE"
-        echo "Bitte OneDrive installieren/anmelden oder den Ordner als Argument angeben."
-        rm -f "$LISTE"
-        exit 1
-    fi
+# 1. iCloud Drive als Ziel
+ICLOUD="$HOME/Library/Mobile Documents/com~apple~CloudDocs"
+BASIS=${1:-$ICLOUD}
+if [ ! -d "$BASIS" ]; then
+    echo "Ordner gibt es nicht: $BASIS"
+    echo "iCloud Drive einschalten: Systemeinstellungen > Apple-ID > iCloud > iCloud Drive."
+    exit 1
 fi
-rm -f "$LISTE"
-[ -d "$ONEDRIVE" ] || { echo "Ordner gibt es nicht: $ONEDRIVE"; exit 1; }
-ZIEL="$ONEDRIVE/TimeTracker-Backups"
-echo "OneDrive-Ziel: $ZIEL"
+ZIEL="$BASIS/TimeTracker-Backups"
+echo "iCloud-Ziel: $ZIEL"
 
 # 2. Dateien einrichten
 mkdir -p "$DIR" "$HOME/TimeTracker-Backups" "$HOME/Library/LaunchAgents"
