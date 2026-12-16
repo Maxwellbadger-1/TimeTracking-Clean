@@ -7,6 +7,7 @@ on:
     paths:
       - 'server/**'
       - 'desktop/src/**'
+      - '.github/workflows/test.yml'
   pull_request:
     branches: [main]
 
@@ -39,9 +40,13 @@ jobs:
         working-directory: server
         run: npm audit --audit-level=critical || true  # Only warn about vulnerabilities, don't fail
 
+      # Testdateien sind ausgenommen: Sie rufen universalFetch mit einer festen Beispieladresse
+      # auf (tauriHttpClient.test.ts, seit 27.08.2026) und gehen nie in die ausgelieferte App.
+      # Ohne die Ausnahme schlug dieser Schritt seitdem bei jedem Push fehl, und die Schritte
+      # danach liefen nie.
       - name: Check for hardcoded localhost URLs
         run: |
-          if grep -r "localhost:3000" desktop/src --exclude-dir=node_modules | grep -v "API_BASE_URL\|import.meta.env.VITE_API_URL"; then
+          if grep -r "localhost:3000" desktop/src --exclude-dir=node_modules --exclude='*.test.ts' --exclude='*.test.tsx' | grep -v "API_BASE_URL\|import.meta.env.VITE_API_URL"; then
             echo "❌ Found hardcoded localhost URLs!"
             echo "Use import.meta.env.VITE_API_URL instead"
             exit 1
