@@ -27,6 +27,8 @@ interface UpdateUserData {
   weeklyHours?: number;
   workSchedule?: WorkSchedule | null;
   vacationDaysPerYear?: number;
+  /** Ab welchem Jahr geänderte Urlaubstage gelten (laufendes oder nächstes Jahr). */
+  vacationDaysValidFromYear?: number;
   department?: string;
   position?: string;
   hireDate?: string;

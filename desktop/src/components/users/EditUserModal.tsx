@@ -126,6 +126,14 @@ export function EditUserModal({ isOpen, onClose, user }: EditUserModalProps) {
   const [weeklyHours, setWeeklyHours] = useState(String(user.weeklyHours ?? 40));
   const [workSchedule, setWorkSchedule] = useState<WorkSchedule | null>(user.workSchedule || null);
   const [vacationDays, setVacationDays] = useState(String(user.vacationDaysPerYear ?? 30));
+  // Ab welchem Jahr geänderte Urlaubstage gelten. Standard: nächstes Jahr — das laufende
+  // Urlaubskonto bleibt dann unberührt, der Resturlaub wird beim Jahreswechsel übertragen.
+  // Der Server erlaubt nur laufendes oder nächstes Jahr (getAllowedVacationDaysValidFromYears).
+  const currentYear = new Date().getFullYear();
+  const [vacationDaysValidFromYear, setVacationDaysValidFromYear] = useState(currentYear + 1);
+  // Explizit: leer = 30, sonst parsen (0 ist gültig!) — dieselbe Regel wie beim Speichern.
+  const parsedVacationDays = vacationDays === '' ? 30 : parseInt(vacationDays) || 0;
+  const vacationDaysChanged = parsedVacationDays !== (user.vacationDaysPerYear ?? 30);
   const [department, setDepartment] = useState(user.department || '');
   const [position, setPosition] = useState(user.position || '');
   const [isActive, setIsActive] = useState(user.isActive);
@@ -650,6 +658,7 @@ export function EditUserModal({ isOpen, onClose, user }: EditUserModalProps) {
     setWeeklyHours(String(user.weeklyHours ?? 40));
     setWorkSchedule(user.workSchedule || null);
     setVacationDays(String(user.vacationDaysPerYear ?? 30));
+    setVacationDaysValidFromYear(new Date().getFullYear() + 1);
     setDepartment(user.department || '');
     setPosition(user.position || '');
     setIsActive(user.isActive);
@@ -733,7 +742,9 @@ export function EditUserModal({ isOpen, onClose, user }: EditUserModalProps) {
       role,
       weeklyHours: user.weeklyHours ?? 40,
       workSchedule: user.workSchedule || null,
-      vacationDaysPerYear: vacationDays === '' ? 30 : parseInt(vacationDays) || 0, // Explicit: empty = 30, else parse (0 is valid!)
+      vacationDaysPerYear: parsedVacationDays,
+      // Nur mitsenden, wenn sich die Urlaubstage tatsächlich ändern.
+      vacationDaysValidFromYear: vacationDaysChanged ? vacationDaysValidFromYear : undefined,
       department: department.trim() || undefined,
       position: position.trim() || undefined,
       isActive,
@@ -763,6 +774,7 @@ export function EditUserModal({ isOpen, onClose, user }: EditUserModalProps) {
     setWeeklyHours(String(user.weeklyHours ?? 40));
     setWorkSchedule(user.workSchedule || null);
     setVacationDays(String(user.vacationDaysPerYear ?? 30));
+    setVacationDaysValidFromYear(new Date().getFullYear() + 1);
     setDepartment(user.department || '');
     setPosition(user.position || '');
     setHireDate(user.hireDate || getTodayDate());
@@ -920,6 +932,28 @@ export function EditUserModal({ isOpen, onClose, user }: EditUserModalProps) {
               required
             />
           </div>
+
+          {/* Urlaubstage gelten ab einem Stichtagsjahr — nur sichtbar, wenn sie sich ändern */}
+          {vacationDaysChanged && (
+            <div className="rounded-lg border border-blue-200 dark:border-blue-800 bg-blue-50 dark:bg-blue-900/20 p-3 space-y-2">
+              <Select
+                name="vacationDaysValidFromYear"
+                id="vacationDaysValidFromYear"
+                label="Neue Urlaubstage gelten ab"
+                value={vacationDaysValidFromYear}
+                onChange={(e) => setVacationDaysValidFromYear(parseInt(e.target.value))}
+                options={[
+                  { value: currentYear + 1, label: `01.01.${currentYear + 1} (empfohlen)` },
+                  { value: currentYear, label: `${currentYear} – laufendes Jahr wird korrigiert` },
+                ]}
+              />
+              <p className="text-sm text-blue-800 dark:text-blue-200">
+                {vacationDaysValidFromYear > currentYear
+                  ? `Das Urlaubskonto ${currentYear} bleibt unverändert. Der Resturlaub wird beim Jahreswechsel vollständig nach ${currentYear + 1} übertragen; ab dann gelten ${parsedVacationDays} Tage pro Jahr.`
+                  : `Der Anspruch ${currentYear} wird auf ${parsedVacationDays} Tage korrigiert und im Urlaubsjournal gebucht. Bereits genommene Tage und Übertrag aus dem Vorjahr bleiben unverändert.`}
+              </p>
+            </div>
+          )}
 
           {/* Individual Work Schedule — schreibgeschuetzt (D1), Wechsel nur ueber den Dialog */}
           <p className="text-sm text-gray-500 dark:text-gray-400">

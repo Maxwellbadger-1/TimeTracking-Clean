@@ -7,7 +7,7 @@ import {
   syncCarryoverIntoFollowingYear,
   DYNAMIC_CARRYOVER_FROM_YEAR,
 } from './vacationTransactionService.js';
-import { formatDate, parseDate, getTodayString } from '../utils/timezone.js';
+import { formatDate, parseDate, getTodayString, getCurrentYear } from '../utils/timezone.js';
 import logger from '../utils/logger.js';
 
 /**
@@ -600,6 +600,115 @@ export function updateVacationBalance(
   }
 
   return updated;
+}
+
+/**
+ * Zulässiger Bereich für „Urlaubstage/Jahr gültig ab": laufendes Jahr oder das nächste.
+ *
+ * Standard ist das NÄCHSTE Jahr — so wie Personalprogramme eine Anspruchsänderung
+ * üblicherweise zum 01.01. wirksam setzen. Das laufende Jahr ist die bewusste Ausnahme
+ * (z. B. ein im Januar falsch angelegter Mitarbeiter). Vergangene Jahre sind abgeschlossen
+ * und werden nie angefasst.
+ */
+export function getAllowedVacationDaysValidFromYears(currentYear: number = getCurrentYear()): {
+  min: number;
+  max: number;
+  defaultYear: number;
+} {
+  return { min: currentYear, max: currentYear + 1, defaultYear: currentYear + 1 };
+}
+
+/** Eine Anspruchsänderung, die `applyAnnualVacationDaysChange` gebucht hat. */
+export interface VacationEntitlementAdjustment {
+  year: number;
+  oldEntitlement: number;
+  newEntitlement: number;
+}
+
+/**
+ * Überträgt eine Änderung von „Urlaubstage/Jahr" (Benutzerprofil) auf die Urlaubskonten —
+ * ab einem Stichtagsjahr und als nachvollziehbare Korrekturbuchung.
+ *
+ * WARUM (Dezember 2026): Bis dahin schrieb `userService.updateVacationEntitlementForUser()`
+ * den neuen Wert per rohem `UPDATE vacation_balance SET entitlement = ?` in das LAUFENDE und
+ * alle folgenden Konten — ohne Journalbuchung. Zwei Folgen:
+ *   1. Das laufende Jahr änderte sich sofort mit; der Rest und damit der Übertrag ins
+ *      Folgejahr verschoben sich. Eine Umstellung „ab nächstem Jahr" war nicht möglich, und
+ *      Resturlaub konnte verloren gehen.
+ *   2. `syncTakenFromJournal()` leitet `taken` aus dem Journal ab
+ *      (taken = entitlement + carryover − Journalsaldo). Ohne Buchung wurde die Änderung bei
+ *      der nächsten Urlaubsbuchung faktisch zurückgedreht, und „Genommen" zeigte Unsinn
+ *      (bis hin zu negativen Werten).
+ *
+ * JETZT:
+ *   - Konten mit `year < validFromYear` bleiben unberührt (insbesondere das laufende Jahr,
+ *     wenn ab dem nächsten Jahr umgestellt wird). Der Übertrag ins neue Jahr ergibt sich
+ *     weiterhin 1:1 aus dem Rest des alten Jahres — Resturlaub bleibt vollständig erhalten.
+ *   - Jedes betroffene Konto bekommt über `updateVacationBalance()` eine `correction`-Buchung
+ *     mit Begründung. Spalte und Journal ändern sich um denselben Betrag, `taken` bleibt
+ *     korrekt unverändert.
+ *   - Neuer Anspruch eines Kontos = `calculateProRataVacationDays(hireDate, neu, Jahr)` —
+ *     dieselbe Regel, mit der Konten beim Jahreswechsel entstehen (anteilig im Eintrittsjahr).
+ *   - Konten, die schon den Zielwert tragen, bekommen keine Buchung (idempotent).
+ *
+ * Konten für Jahre ab `validFromYear`, die noch NICHT existieren, entstehen später beim
+ * Jahreswechsel aus `users.vacationDaysPerYear` — also bereits mit dem neuen Wert.
+ *
+ * SYNCHRON — muss in der Transaktion laufen, die `users.vacationDaysPerYear` schreibt, damit
+ * Stammwert und Konten nie auseinanderlaufen.
+ *
+ * @returns die gebuchten Anpassungen, aufsteigend nach Jahr
+ */
+export function applyAnnualVacationDaysChange(params: {
+  userId: number;
+  hireDate: string | null | undefined;
+  oldDaysPerYear: number;
+  newDaysPerYear: number;
+  validFromYear: number;
+  actorId?: number | null;
+}): VacationEntitlementAdjustment[] {
+  const { userId, hireDate, oldDaysPerYear, newDaysPerYear, validFromYear, actorId = null } = params;
+
+  const allowed = getAllowedVacationDaysValidFromYears();
+  if (!Number.isInteger(validFromYear) || validFromYear < allowed.min || validFromYear > allowed.max) {
+    throw new Error(
+      `Urlaubstage können nur ab ${allowed.min} oder ${allowed.max} geändert werden ` +
+      `(erhalten: ${validFromYear}). Vergangene Jahre bleiben unverändert.`
+    );
+  }
+
+  const accounts = db.prepare(`
+    SELECT id, year, entitlement FROM vacation_balance
+    WHERE userId = ? AND year >= ?
+    ORDER BY year ASC
+  `).all(userId, validFromYear) as Array<{ id: number; year: number; entitlement: number }>;
+
+  const reason =
+    `Urlaubstage/Jahr im Benutzerprofil von ${oldDaysPerYear} auf ${newDaysPerYear} geändert, ` +
+    `gültig ab ${validFromYear}`;
+
+  const adjustments: VacationEntitlementAdjustment[] = [];
+
+  for (const account of accounts) {
+    const target = hireDate
+      ? calculateProRataVacationDays(hireDate, newDaysPerYear, account.year)
+      : newDaysPerYear;
+    const current = Number(account.entitlement) || 0;
+
+    if (Math.abs(target - current) < 1e-9) {
+      continue;
+    }
+
+    updateVacationBalance(account.id, { entitlement: target, reason, actorId });
+    adjustments.push({ year: account.year, oldEntitlement: current, newEntitlement: target });
+  }
+
+  logger.info(
+    { userId, oldDaysPerYear, newDaysPerYear, validFromYear, adjustments },
+    '🔄 Urlaubstage/Jahr geändert — Konten ab Stichtagsjahr per Korrekturbuchung angepasst'
+  );
+
+  return adjustments;
 }
 
 /**

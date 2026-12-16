@@ -18,8 +18,12 @@ import {
   changeOwnPassword,
   resetUserPassword,
   WorkPeriodBypassError,
+  VacationDaysValidFromError,
 } from '../services/userService.js';
-import { initializeVacationAccountsForNewUser } from '../services/vacationBalanceService.js';
+import {
+  initializeVacationAccountsForNewUser,
+  getAllowedVacationDaysValidFromYears,
+} from '../services/vacationBalanceService.js';
 import { logAudit } from '../services/auditService.js';
 import {
   notifyVacationDaysAdjusted,
@@ -402,8 +406,19 @@ router.put(
         return;
       }
 
+      // „Urlaubstage/Jahr gültig ab" ist kein Feld der users-Tabelle, sondern steuert, ab
+      // welchem Jahr die Urlaubskonten angepasst werden. Fehlt es (ältere App-Versionen),
+      // gilt das nächste Jahr — das laufende Konto bleibt dann unberührt.
+      const vacationDaysValidFromYear =
+        typeof req.body?.vacationDaysValidFromYear === 'number'
+          ? (req.body.vacationDaysValidFromYear as number)
+          : getAllowedVacationDaysValidFromYears().defaultYear;
+
       // Update user
-      const user = await updateUser(id, data);
+      const user = await updateUser(id, data, {
+        vacationDaysValidFromYear,
+        actorId: req.session.user!.id,
+      });
 
       // Log audit
       logAudit(req.session.user!.id, 'update', 'user', id, data);
@@ -413,7 +428,9 @@ router.put(
         notifyVacationDaysAdjusted(
           id,
           oldUser.vacationDaysPerYear,
-          data.vacationDaysPerYear
+          data.vacationDaysPerYear,
+          undefined,
+          vacationDaysValidFromYear
         );
       }
 
@@ -443,7 +460,7 @@ router.put(
       // WR-07 (Plan 14-02): PUT /api/users/:id lehnt eine tatsaechliche Wertaenderung an
       // weeklyHours/workSchedule mit 400 ab, nicht mit 500 — es ist ein abgelehnter, kein
       // fehlgeschlagener Aufruf.
-      if (error instanceof WorkPeriodBypassError) {
+      if (error instanceof WorkPeriodBypassError || error instanceof VacationDaysValidFromError) {
         res.status(400).json({
           success: false,
           error: error.message,

@@ -210,6 +210,17 @@ export function validateUserUpdate(
     }
   }
 
+  // „Urlaubstage gültig ab" (optional): nur eine ganze Jahreszahl. Den zulässigen Bereich
+  // (laufendes oder nächstes Jahr) prüft userService.updateUser() verbindlich.
+  const validFromYear: unknown = (req.body as Record<string, unknown>)?.vacationDaysValidFromYear;
+  if (validFromYear !== undefined && !(typeof validFromYear === 'number' && Number.isInteger(validFromYear))) {
+    res.status(400).json({
+      success: false,
+      error: 'vacationDaysValidFromYear muss eine Jahreszahl sein',
+    });
+    return;
+  }
+
   // CR-02 (Code-Review Phase 11, Durchlauf 2): hireDate wurde hier bisher gar nicht
   // geprüft. `PUT /api/users/:id` mit `{"hireDate":"31.12.2026"}` oder `""` lief mit
   // HTTP 200 durch, schrieb den Müllwert in die Spalte und löschte dabei

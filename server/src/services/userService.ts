@@ -2,6 +2,7 @@ import db from '../database/connection.js';
 import { hashPassword, comparePassword, findUserById as findUserByIdWithPassword } from './authService.js';
 import type { User, UserPublic, UserCreateInput, GDPRDataExport, TimeEntry, AbsenceRequest, UserWorkPeriod } from '../types/index.js';
 import { getVacationBalance } from './absenceService.js';
+import { applyAnnualVacationDaysChange, getAllowedVacationDaysValidFromYears } from './vacationBalanceService.js';
 import { getOvertimeBalance } from './overtimeTransactionService.js';
 // UNUSED: import { calculateMonthlyTargetHours } from '../utils/workingDays.js';
 import logger from '../utils/logger.js';
@@ -525,11 +526,37 @@ export class WorkPeriodBypassError extends Error {
 }
 
 /**
+ * Optionen für `updateUser()`, die keine Spalte der `users`-Tabelle sind.
+ */
+export interface UpdateUserOptions {
+  /**
+   * Ab welchem Jahr eine geänderte Zahl „Urlaubstage/Jahr" gilt. Erlaubt: laufendes oder
+   * nächstes Jahr. Fehlt der Wert (z. B. ältere App-Versionen), gilt das nächste Jahr —
+   * das laufende Urlaubskonto bleibt dann unberührt.
+   */
+  vacationDaysValidFromYear?: number;
+  /** Auslösender Admin, für die Korrekturbuchungen im Urlaubsjournal. */
+  actorId?: number | null;
+}
+
+/**
+ * Unzulässiges „gültig ab"-Jahr für eine Änderung der Urlaubstage. Die Route übersetzt den
+ * Fehler in HTTP 400; geschrieben wurde zu diesem Zeitpunkt noch nichts.
+ */
+export class VacationDaysValidFromError extends Error {
+  constructor(message: string) {
+    super(message);
+    this.name = 'VacationDaysValidFromError';
+  }
+}
+
+/**
  * Update user
  */
 export async function updateUser(
   id: number,
-  data: Partial<UserCreateInput>
+  data: Partial<UserCreateInput>,
+  options: UpdateUserOptions = {}
 ): Promise<UserPublic> {
   try {
     logger.debug('🔥🔥🔥 UPDATE USER - BACKEND DEBUG 🔥🔥🔥');
@@ -646,6 +673,28 @@ export async function updateUser(
     const hireDateChanged =
       data.hireDate !== undefined && data.hireDate !== existingUser.hireDate;
 
+    // Urlaubstage/Jahr gelten ab einem Stichtagsjahr (Standard: nächstes Jahr) und werden
+    // auf bestehende Konten per Korrekturbuchung übertragen — siehe
+    // applyAnnualVacationDaysChange(). Das Jahr wird VOR dem Schreiben geprüft, damit ein
+    // unzulässiger Wert nichts verändert.
+    const vacationDaysChanged =
+      data.vacationDaysPerYear !== undefined &&
+      data.vacationDaysPerYear !== existingUser.vacationDaysPerYear;
+    const allowedValidFrom = getAllowedVacationDaysValidFromYears();
+    const vacationDaysValidFromYear =
+      options.vacationDaysValidFromYear ?? allowedValidFrom.defaultYear;
+    if (
+      vacationDaysChanged &&
+      (!Number.isInteger(vacationDaysValidFromYear) ||
+        vacationDaysValidFromYear < allowedValidFrom.min ||
+        vacationDaysValidFromYear > allowedValidFrom.max)
+    ) {
+      throw new VacationDaysValidFromError(
+        `Urlaubstage können nur ab ${allowedValidFrom.min} oder ${allowedValidFrom.max} ` +
+        `geändert werden (erhalten: ${vacationDaysValidFromYear}). Vergangene Jahre bleiben unverändert.`
+      );
+    }
+
     let changes = 0;
     const applyUpdate = db.transaction((): void => {
       const stmt = db.prepare(sqlQuery);
@@ -680,6 +729,20 @@ export async function updateUser(
         );
         db.prepare('DELETE FROM overtime_balance WHERE userId = ?').run(id);
       }
+
+      // In DERSELBEN Transaktion wie das UPDATE users: Stammwert und Urlaubskonten ändern
+      // sich gemeinsam oder gar nicht. Bis Dezember 2026 lief das hinterher in einem
+      // `try/catch`, das Fehler nur protokollierte ("Don't fail the update").
+      if (vacationDaysChanged && data.vacationDaysPerYear !== undefined) {
+        applyAnnualVacationDaysChange({
+          userId: id,
+          hireDate: data.hireDate ?? existingUser.hireDate,
+          oldDaysPerYear: existingUser.vacationDaysPerYear,
+          newDaysPerYear: data.vacationDaysPerYear,
+          validFromYear: vacationDaysValidFromYear,
+          actorId: options.actorId ?? null,
+        });
+      }
     });
 
     applyUpdate();
@@ -708,17 +771,9 @@ export async function updateUser(
     // Funktion wirft jetzt bei jeder tatsaechlichen Wertaenderung bereits vor dem Schreiben
     // WorkPeriodBypassError, der Codepfad hier ist damit unerreichbar geworden.
 
-    // If vacationDaysPerYear changed, update vacation_balance entitlement for all years
-    if (data.vacationDaysPerYear !== undefined && data.vacationDaysPerYear !== existingUser.vacationDaysPerYear) {
-      logger.info({ oldDays: existingUser.vacationDaysPerYear, newDays: data.vacationDaysPerYear }, '🔄 vacationDaysPerYear changed, updating entitlement');
-      try {
-        updateVacationEntitlementForUser(id, data.vacationDaysPerYear);
-        logger.info('✅ Vacation entitlement updated');
-      } catch (error) {
-        logger.error({ err: error }, '❌ Failed to update vacation entitlement');
-        // Don't fail the update, but log the error
-      }
-    }
+    // Die frühere Nachführung von vacationDaysPerYear stand hier: rohes UPDATE aller Konten
+    // ab dem laufenden Jahr, ohne Journalbuchung, Fehler verschluckt. Sie läuft jetzt oben in
+    // applyUpdate() über applyAnnualVacationDaysChange().
 
     logger.debug('🔥🔥🔥 END UPDATE USER DEBUG 🔥🔥🔥');
 
@@ -771,48 +826,6 @@ async function recalculateOvertimeForUser(userId: number): Promise<void> {
   }
 
   logger.info('✅ All overtime_balance entries recalculated');
-}
-
-/**
- * Update vacation_balance entitlement for all years for a user
- * Called when vacationDaysPerYear changes
- */
-function updateVacationEntitlementForUser(userId: number, newEntitlement: number): void {
-  logger.debug({ userId, newEntitlement }, '🔄 Updating vacation entitlement for user');
-
-  // FIX (2026-08-18): Only touch the current and future years.
-  //
-  // This used to rewrite the entitlement of EVERY year on file, including closed ones.
-  // Raising an employee's annual allowance in 2026 retroactively changed their 2025
-  // entitlement — the historical record no longer matched what they were actually
-  // granted back then (observed: Christine Glas, 2025 silently moved from 12 to 13).
-  //
-  // Past years are a closed record and must stay as booked.
-  // See .planning/debug/urlaubstage-bei-ablehnung-verloren.md
-  const currentYear = new Date().getFullYear();
-
-  // Get vacation_balance entries for the current and future years only
-  const entries = db.prepare(`
-    SELECT year, entitlement, carryover, taken
-    FROM vacation_balance
-    WHERE userId = ? AND year >= ?
-  `).all(userId, currentYear) as Array<{ year: number; entitlement: number; carryover: number; taken: number }>;
-
-  logger.debug({ count: entries.length, fromYear: currentYear }, `📊 Found vacation_balance entries to update (current + future years only)`);
-
-  // Update entitlement for each year
-  for (const entry of entries) {
-    db.prepare(`
-      UPDATE vacation_balance
-      SET entitlement = ?
-      WHERE userId = ? AND year = ?
-    `).run(newEntitlement, userId, entry.year);
-
-    const newRemaining = newEntitlement + entry.carryover - entry.taken;
-    logger.debug({ year: entry.year, oldEntitlement: entry.entitlement, newEntitlement, newRemaining }, `  ✅ Updated entitlement`);
-  }
-
-  logger.info('✅ All vacation_balance entries updated');
 }
 
 /**

@@ -9,6 +9,38 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### 🐛 Fixed — Urlaubstage/Jahr gelten ab Stichtagsjahr, ohne Resturlaub zu verlieren (16.12.2026)
+
+**Anlass:** Bei zwei Mitarbeiterinnen steht seit dem Start ein Behelfswert als Jahresanspruch.
+Zum neuen Jahr muss der richtige Wert gelten, der Resturlaub muss erhalten bleiben.
+
+**Fehler bisher** (`userService.updateVacationEntitlementForUser`, entfernt): Eine Änderung
+in „Benutzer bearbeiten“ schrieb den neuen Wert per rohem `UPDATE` in das laufende und alle
+folgenden Urlaubskonten, ohne Journalbuchung und mit verschlucktem Fehler.
+- Das laufende Jahr verschob sich sofort mit, und damit auch der Übertrag ins Folgejahr.
+- Bei der nächsten Urlaubsbuchung drehte `syncTakenFromJournal()` die Änderung faktisch
+  zurück. Gemessen mit Anspruch 35, Übertrag 3, Umstellung auf 30 und dann 2 Tagen Urlaub:
+  „Genommen −3“, Rest 36 statt 31.
+
+**Jetzt:**
+- **Server:** `applyAnnualVacationDaysChange()` (`vacationBalanceService.ts`) läuft in
+  derselben Transaktion wie das Speichern des Benutzers.
+  - Angepasst werden nur Konten ab dem Jahr „gültig ab“ (Standard: nächstes Jahr; erlaubt:
+    laufendes oder nächstes).
+  - Jede Anpassung ist eine `correction`-Buchung mit Begründung und Admin; der Anspruch wird
+    im Eintrittsjahr anteilig neu berechnet.
+  - Vergangene Jahre bleiben unberührt; der Übertrag läuft weiter 1:1.
+  - `PUT /api/users/:id` nimmt optional `vacationDaysValidFromYear`; fehlt es (ältere
+    App-Versionen), gilt das nächste Jahr. Ein unzulässiges Jahr ergibt HTTP 400, ohne dass
+    etwas geschrieben wird.
+  - Die Benachrichtigung an den Mitarbeiter nennt das Jahr.
+- **Desktop:** In „Benutzer bearbeiten“ erscheint bei geänderten Urlaubstagen das Feld „Neue
+  Urlaubstage gelten ab“ mit einer Erklärung, was mit dem laufenden Konto passiert.
+- **Tests:** `annualVacationDaysChange.test.ts`, 11 Fälle: Startbestand der beiden
+  Mitarbeiterinnen, Regression des Zurückdrehens, fehlendes Folgejahreskonto, laufendes Jahr,
+  unzulässige Jahre, Anteilsberechnung und HTTP. Keine Migration, keine Datenänderung beim
+  Deployment.
+
 ### 🛡️ Added — Krisensichere Datensicherung (15.12.2026)
 
 **Anlass:** Prüfung der Sicherungen am 15.12.2026 — alle Kopien lagen auf derselben Platte

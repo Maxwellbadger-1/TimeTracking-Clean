@@ -340,12 +340,15 @@ export function notifyVacationDaysAdjusted(
   userId: number,
   oldDays: number,
   newDays: number,
-  reason?: string
+  reason?: string,
+  validFromYear?: number
 ): void {
   const diff = newDays - oldDays;
   const diffText = diff > 0 ? `+${diff}` : `${diff}`;
 
-  let message = `Ihre Urlaubstage wurden von ${oldDays} auf ${newDays} Tage angepasst (${diffText}).`;
+  let message = validFromYear !== undefined
+    ? `Ihre Urlaubstage pro Jahr wurden ab ${validFromYear} von ${oldDays} auf ${newDays} Tage angepasst (${diffText}). Ihr Resturlaub bleibt erhalten.`
+    : `Ihre Urlaubstage wurden von ${oldDays} auf ${newDays} Tage angepasst (${diffText}).`;
   if (reason) {
     message += ` Grund: ${reason}`;
   }
