@@ -25,6 +25,7 @@ export {
 // Balances
 export {
   useVacationBalance,
+  useVacationBalancesForYears,
   useCurrentVacationBalance,
   useOvertimeBalance,
   useTotalOvertime,

@@ -9,6 +9,32 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### 🐛 Fixed — Antragsdialog zeigt das Urlaubskonto des Urlaubsjahres (16.12.2026, App mit v1.9.7, nur Desktop)
+
+**Anlass:** Ein Antrag für 15.–24.02.2027, gestellt im Dezember 2026, stand neben
+„Verfügbar: 3 Urlaubstage / 16 genehmigt“, also dem Rest **2026**. Es sah aus, als fehle ein
+Tag. Der Server zieht den Urlaub aber vom Konto 2027 ab (seit `b6c2b20` je Jahr).
+
+**Fehler bisher:** `AbsenceRequestForm` las das Konto immer über `useRemainingVacationDays`
+(= laufendes Jahr). Die Vorprüfung kannte nur diesen Rest; Folgejahre prüfte allein der Server.
+
+**Jetzt:**
+- `getBalanceYears()` (`utils/vacationYearSplit.ts`) bestimmt die Jahre, in denen der Urlaub
+  Arbeitstage hat. Abgefragt werden nur laufendes und nächstes Jahr, denn
+  `GET /absences/vacation-balance/:year` legt ein fehlendes Konto an; ein halb getipptes
+  Datum oder eine Langzeitplanung soll keine Konten erzeugen. Andere Jahre: „wird beim
+  Absenden geprüft“.
+- `useVacationBalancesForYears()` (`hooks/useBalances.ts`) lädt diese Konten mit demselben
+  Cache-Schlüssel wie `useVacationBalance`, Invalidierungen greifen unverändert.
+- Der Dialog zeigt je Jahr „Verfügbar 2027: X Urlaubstage“ (bei Jahreswechsel beide), die
+  Vorprüfung misst jedes Jahr am eigenen Konto („Für 2027 sind nur noch X Urlaubstage
+  verfügbar“).
+
+**Geprüft:** `npx tsc --noEmit` sauber; `npx tsx src/utils/vacationYearSplit.test.ts` 18/18
+grün (8 neu); Dialog per Playwright gegen eine Kopie der Entwicklungsdatenbank in fünf Fällen
+(Folgejahr, laufendes Jahr, Jahreswechsel, übernächstes Jahr, Überziehung 2027). Für 2028
+wurde dabei kein Konto angelegt.
+
 ### 🐛 Fixed — Urlaubstage/Jahr gelten ab Stichtagsjahr, ohne Resturlaub zu verlieren (Server 16.12.2026 `0cf8f2f`, App mit v1.9.6)
 
 **Anlass:** Bei zwei Mitarbeiterinnen steht seit dem Start ein Behelfswert als Jahresanspruch.

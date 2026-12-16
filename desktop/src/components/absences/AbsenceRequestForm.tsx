@@ -5,7 +5,7 @@ import { Select } from '../ui/Select';
 import { Textarea } from '../ui/Textarea';
 import { Button } from '../ui/Button';
 import { LoadingSpinner } from '../ui/LoadingSpinner';
-import { useCreateAbsenceRequest, useRemainingVacationDays, useCurrentOvertimeStats, useUsers, useMultiYearHolidays, isYearInHolidayWindow } from '../../hooks';
+import { useCreateAbsenceRequest, useVacationBalancesForYears, useCurrentOvertimeStats, useUsers, useMultiYearHolidays, isYearInHolidayWindow } from '../../hooks';
 import { useWorkPeriods } from '../../hooks/useWorkTimeChange';
 import { useAuthStore } from '../../store/authStore';
 import {
@@ -17,7 +17,12 @@ import {
   countWorkingDaysForUser,
   formatOvertimeHours,
 } from '../../utils';
-import { splitDateRangeByYear, findVacationShortfall, type YearDemand } from '../../utils/vacationYearSplit';
+import {
+  splitDateRangeByYear,
+  findVacationShortfall,
+  getBalanceYears,
+  type YearDemand,
+} from '../../utils/vacationYearSplit';
 import type { AbsenceType } from '../../types';
 
 interface AbsenceRequestFormProps {
@@ -39,7 +44,6 @@ export function AbsenceRequestForm({ isOpen, onClose }: AbsenceRequestFormProps)
   const [reason, setReason] = useState('');
 
   // Fetch balances for selected user (not current user if admin)
-  const { data: vacationBalance, remaining: vacationDays, isLoading: loadingVacation } = useRemainingVacationDays(selectedUserId);
   const { data: overtimeStats, isLoading: loadingOvertime } = useCurrentOvertimeStats(selectedUserId);
 
   // Get total yearly overtime hours
@@ -60,6 +64,21 @@ export function AbsenceRequestForm({ isOpen, onClose }: AbsenceRequestFormProps)
   // Benötigte Tage je Kalenderjahr — der Server teilt Urlaub am 31.12. in einen Antrag je
   // Jahr und prüft jeden Teil gegen das Konto seines Jahres (utils/vacationYearSplit.ts).
   const [yearDemands, setYearDemands] = useState<YearDemand[] | null>(null);
+
+  // Urlaubskonten der Jahre, in denen der Urlaub liegt (v1.9.7) — bis v1.9.6 immer das laufende
+  // Jahr, auch bei einem Urlaub ganz im Folgejahr. Abgefragt werden nur laufendes und nächstes
+  // Jahr, weil der Server ein fehlendes Konto beim Abruf anlegt (getBalanceYears).
+  const currentYear = new Date().getFullYear();
+  const balanceYears = useMemo(
+    () => getBalanceYears(startDate, endDate, yearDemands, currentYear),
+    [startDate, endDate, yearDemands, currentYear]
+  );
+  const queryableYears = useMemo(
+    () => balanceYears.filter((entry) => entry.queryable).map((entry) => entry.year),
+    [balanceYears]
+  );
+  const balanceQueries = useVacationBalancesForYears(selectedUserId, queryableYears);
+  const balanceByYear = new Map(queryableYears.map((year, index) => [year, balanceQueries[index]]));
 
   // Get selected user's data for work schedule
   // Employee: Use current user from auth store (users query is disabled)
@@ -172,19 +191,21 @@ export function AbsenceRequestForm({ isOpen, onClose }: AbsenceRequestFormProps)
     // Seit v1.9.2 je Kalenderjahr: Bis v1.9.1 wurden die Gesamttage mit dem Rest des laufenden
     // Jahres verglichen. Das blockierte Urlaub über den Jahreswechsel, den der Server je Jahr
     // aufteilt und annimmt (6 Tage Rest 2026, 28.12.–08.01. = 4 + 4 Tage), und maß einen
-    // Urlaub ganz im Folgejahr am falschen Konto. Bekannt ist hier nur der Rest des laufenden
-    // Jahres; alle anderen Jahre prüft der Server verbindlich.
+    // Urlaub ganz im Folgejahr am falschen Konto. Seit v1.9.7 sind laufendes und nächstes Jahr
+    // bekannt (balanceByYear); weitere Jahre und Konten, die noch laden, prüft der Server.
     if (type === 'vacation' && yearDemands !== null) {
-      const remainingByYear = new Map<number, number | undefined>([
-        [new Date().getFullYear(), vacationBalance ? vacationDays : undefined],
-      ]);
+      const remainingByYear = new Map<number, number | undefined>(
+        queryableYears.map((year) => [year, balanceByYear.get(year)?.data?.remaining])
+      );
       const shortfall = findVacationShortfall(yearDemands, remainingByYear);
       if (shortfall) {
         const spansYears = yearDemands.filter((demand) => demand.days > 0).length > 1;
         setEndDateError(
           spansYears
             ? `${shortfall.year}: ${shortfall.days} Urlaubstage nötig, nur noch ${shortfall.remaining} verfügbar`
-            : `Du hast nur noch ${shortfall.remaining} Urlaubstage verfügbar`
+            : shortfall.year === currentYear
+            ? `Du hast nur noch ${shortfall.remaining} Urlaubstage verfügbar`
+            : `Für ${shortfall.year} sind nur noch ${shortfall.remaining} Urlaubstage verfügbar`
         );
         isValid = false;
       }
@@ -262,21 +283,44 @@ export function AbsenceRequestForm({ isOpen, onClose }: AbsenceRequestFormProps)
 
   const getBalanceInfo = () => {
     if (type === 'vacation') {
-      const pending = vacationBalance?.pending || 0;
-      const taken = vacationBalance?.taken || 0;
-
+      // Je Jahr das Konto, von dem der Urlaub abgezogen wird — mit Jahreszahl, damit ein
+      // Antrag im Folgejahr nicht neben dem Rest des laufenden Jahres steht.
       return (
-        <div className="p-3 bg-purple-50 dark:bg-purple-900/20 rounded-lg">
-          <p className="text-sm text-purple-900 dark:text-purple-200">
-            <strong>Verfügbar:</strong> {loadingVacation ? '...' : `${vacationDays} Urlaubstage`}
-          </p>
-          {!loadingVacation && (pending > 0 || taken > 0) && (
-            <p className="text-xs text-purple-700 dark:text-purple-300 mt-1">
-              {pending > 0 && `${pending} beantragt`}
-              {pending > 0 && taken > 0 && ', '}
-              {taken > 0 && `${taken} genehmigt`}
-            </p>
-          )}
+        <div className="p-3 bg-purple-50 dark:bg-purple-900/20 rounded-lg space-y-2">
+          {balanceYears.map(({ year, queryable }) => {
+            if (!queryable) {
+              return (
+                <p key={year} className="text-sm text-purple-900 dark:text-purple-200">
+                  <strong>Verfügbar {year}:</strong> wird beim Absenden geprüft
+                </p>
+              );
+            }
+
+            const query = balanceByYear.get(year);
+            const balance = query?.data;
+            const pending = balance?.pending || 0;
+            const taken = balance?.taken || 0;
+
+            return (
+              <div key={year}>
+                <p className="text-sm text-purple-900 dark:text-purple-200">
+                  <strong>Verfügbar {year}:</strong>{' '}
+                  {query?.isError
+                    ? 'konnte nicht geladen werden'
+                    : !balance
+                    ? '...'
+                    : `${balance.remaining} Urlaubstage`}
+                </p>
+                {balance && (pending > 0 || taken > 0) && (
+                  <p className="text-xs text-purple-700 dark:text-purple-300 mt-1">
+                    {pending > 0 && `${pending} beantragt`}
+                    {pending > 0 && taken > 0 && ', '}
+                    {taken > 0 && `${taken} genehmigt`}
+                  </p>
+                )}
+              </div>
+            );
+          })}
         </div>
       );
     }

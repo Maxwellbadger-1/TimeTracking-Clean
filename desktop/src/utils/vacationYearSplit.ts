@@ -72,3 +72,42 @@ export function findVacationShortfall(
   }
   return null;
 }
+
+export interface BalanceYear {
+  year: number;
+  /**
+   * `true`: das Formular fragt das Konto dieses Jahres ab und zeigt/prüft den Rest.
+   * `false`: keine Zahl im Formular — der Server prüft beim Absenden verbindlich.
+   */
+  queryable: boolean;
+}
+
+/**
+ * Urlaubskonten, die das Antragsformular anzeigt (Desktop v1.9.7).
+ *
+ * Bis v1.9.6 zeigte das Formular immer das Konto des laufenden Jahres — auch bei einem Urlaub
+ * ganz im Folgejahr. Ein Antrag für Februar 2027 stand im Dezember 2026 neben „Verfügbar: 3“
+ * (Rest 2026), obwohl er vom Konto 2027 abgezogen wird.
+ *
+ * Maßgeblich sind die Jahre, in denen der Urlaub Arbeitstage hat (`demands`, wie der Server
+ * Teile mit 0 Tagen verwirft). Ist die Vorschau noch nicht berechnet, zählen die Jahre des
+ * Zeitraums; ist der Zeitraum ungültig (z. B. während der Eingabe), das laufende Jahr.
+ *
+ * Abgefragt werden nur das laufende und das nächste Jahr: Der Server legt ein fehlendes Konto
+ * beim Abruf an (`GET /absences/vacation-balance/:year`). Ein halb getipptes Datum
+ * („0002-02-15“) oder eine Langzeitplanung soll keine Konten für fremde Jahre erzeugen.
+ */
+export function getBalanceYears(
+  startDate: string,
+  endDate: string,
+  demands: readonly YearDemand[] | null,
+  currentYear: number
+): BalanceYear[] {
+  const withDays = (demands ?? []).filter((demand) => demand.days > 0).map((demand) => demand.year);
+  const segmentYears = splitDateRangeByYear(startDate, endDate).map((segment) => segment.year);
+  const years = withDays.length > 0 ? withDays : segmentYears.length > 0 ? segmentYears : [currentYear];
+  return years.map((year) => ({
+    year,
+    queryable: year === currentYear || year === currentYear + 1,
+  }));
+}

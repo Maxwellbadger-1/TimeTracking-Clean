@@ -1,10 +1,10 @@
-import { useQuery } from '@tanstack/react-query';
+import { useQuery, useQueries } from '@tanstack/react-query';
 import { apiClient } from '../api/client';
 import type { VacationBalance, OvertimeBalance } from '../types';
 
-// Get vacation balance for a specific year
-export function useVacationBalance(userId: number, year: number) {
-  return useQuery({
+/** Eine Abfrage je Konto — von useVacationBalance und useVacationBalancesForYears geteilt. */
+function vacationBalanceQuery(userId: number, year: number) {
+  return {
     queryKey: ['vacationBalance', userId, year],
     queryFn: async () => {
       const response = await apiClient.get<VacationBalance>(
@@ -20,6 +20,23 @@ export function useVacationBalance(userId: number, year: number) {
     enabled: !!userId && !!year,
     staleTime: 0, // Always consider data stale - refetch when needed
     gcTime: 5 * 60 * 1000, // Keep in cache for 5 minutes
+  };
+}
+
+// Get vacation balance for a specific year
+export function useVacationBalance(userId: number, year: number) {
+  return useQuery(vacationBalanceQuery(userId, year));
+}
+
+/**
+ * Urlaubskonten mehrerer Jahre (Antragsformular, v1.9.7): je Jahr dieselbe Abfrage und derselbe
+ * Cache-Schlüssel wie useVacationBalance — Invalidierungen auf ['vacationBalance'] greifen.
+ * Achtung: Der Server legt ein fehlendes Konto beim Abruf an; nur Jahre übergeben, für die das
+ * gewollt ist (siehe getBalanceYears in utils/vacationYearSplit.ts).
+ */
+export function useVacationBalancesForYears(userId: number, years: readonly number[]) {
+  return useQueries({
+    queries: years.map((year) => vacationBalanceQuery(userId, year)),
   });
 }
 

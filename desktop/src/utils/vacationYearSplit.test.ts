@@ -7,7 +7,7 @@
  * Ausführung: npx tsx src/utils/vacationYearSplit.test.ts
  */
 import assert from 'node:assert/strict';
-import { splitDateRangeByYear, findVacationShortfall } from './vacationYearSplit';
+import { splitDateRangeByYear, findVacationShortfall, getBalanceYears } from './vacationYearSplit';
 import { countWorkingDaysForUser } from './timeUtils';
 import type { WorkTimePeriod } from '../types';
 
@@ -107,6 +107,56 @@ test('Teil ohne Arbeitstag zählt nicht: 31.12.2061 Samstag', () => {
   }));
   assert.equal(d[0].days, 0);
   assert.equal(findVacationShortfall(d, new Map([[2061, 0]])), null);
+});
+
+// --- getBalanceYears (v1.9.7): welches Konto zeigt das Formular? ---
+
+test('Fall Silvia: Urlaub Feb. 2027, beantragt Dez. 2026 → Konto 2027, abfragbar', () => {
+  const d = demands('2027-02-15', '2027-02-24');
+  assert.deepEqual(getBalanceYears('2027-02-15', '2027-02-24', d, 2026), [{ year: 2027, queryable: true }]);
+});
+
+test('Urlaub im laufenden Jahr → nur Konto des laufenden Jahres', () => {
+  const d = demands('2026-06-01', '2026-06-05');
+  assert.deepEqual(getBalanceYears('2026-06-01', '2026-06-05', d, 2026), [{ year: 2026, queryable: true }]);
+});
+
+test('über den Jahreswechsel → beide Konten', () => {
+  const d = demands('2026-12-28', '2027-01-08');
+  assert.deepEqual(getBalanceYears('2026-12-28', '2027-01-08', d, 2026), [
+    { year: 2026, queryable: true },
+    { year: 2027, queryable: true },
+  ]);
+});
+
+test('Teil ohne Arbeitstag fällt weg: 31.12.2061 Samstag → nur 2062', () => {
+  const d = splitDateRangeByYear('2061-12-31', '2062-01-06').map((s) => ({
+    year: s.year,
+    days: countWorkingDaysForUser(s.startDate, s.endDate, [period], new Set()),
+  }));
+  assert.deepEqual(getBalanceYears('2061-12-31', '2062-01-06', d, 2061), [{ year: 2062, queryable: true }]);
+});
+
+test('Vorschau noch nicht berechnet → Jahre des Zeitraums', () => {
+  assert.deepEqual(getBalanceYears('2027-02-15', '2027-02-24', null, 2026), [{ year: 2027, queryable: true }]);
+});
+
+test('ungültiger Zeitraum (während der Eingabe) → laufendes Jahr', () => {
+  assert.deepEqual(getBalanceYears('2027-02-24', '2027-02-15', null, 2026), [{ year: 2026, queryable: true }]);
+  assert.deepEqual(getBalanceYears('', '', null, 2026), [{ year: 2026, queryable: true }]);
+});
+
+test('halb getipptes Jahr oder übernächstes Jahr → nicht abfragen (Server legte sonst Konto an)', () => {
+  assert.deepEqual(getBalanceYears('0002-02-15', '0002-02-15', null, 2026), [{ year: 2, queryable: false }]);
+  assert.deepEqual(getBalanceYears('2028-03-01', '2028-03-03', null, 2026), [{ year: 2028, queryable: false }]);
+});
+
+test('Vorjahr (Nacherfassung im Januar) → nicht abfragen, Server prüft', () => {
+  const d = demands('2026-12-28', '2027-01-08');
+  assert.deepEqual(getBalanceYears('2026-12-28', '2027-01-08', d, 2027), [
+    { year: 2026, queryable: false },
+    { year: 2027, queryable: true },
+  ]);
 });
 
 if (failed > 0) {
