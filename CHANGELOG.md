@@ -621,6 +621,24 @@ Nächte (inklusive des 03:15-Laufs im Serverprozess) ist Gegenstand von Plan 09.
 
 ---
 
+## [1.9.10] - 2026-12-16
+
+Desktop und Server (Details oben unter [Unreleased]). Keine Migration, keine Datenänderung.
+
+### 🐛 Fixed
+- **Offene Anträge zählen mit:** Beim Beantragen werden offene Anträge desselben Jahres
+  abgezogen, beim Genehmigen prüft der Server das Konto erneut.
+
+**Auslieferung belegt (16.12.2026):**
+- Server: Deploy-Lauf `49906756588` grün, Server auf `2c55351`, `/api/health` ok, neue PID
+  742820, WAL und SHM regulär verknüpft, `getPendingVacationDays` im ausgelieferten `dist/`.
+  Vor dem Deployment keine abgehängte WAL (PID 742041).
+- CI-Lauf `49906756666` grün.
+- Release-Lauf `49906772639` grün, alle vier Jobs im ersten Durchgang (auch macOS).
+  `latest.json` meldet 1.9.10 mit 11 signierten Plattformeinträgen; alle URLs HTTP 200.
+
+---
+
 ## [1.9.9] - 2026-12-16
 
 Desktop und Server (Details oben unter [Unreleased]). Keine Migration, keine Datenänderung.
