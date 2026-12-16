@@ -1,7 +1,8 @@
 # Project Status Dashboard
 
 **Last Updated:** 2026-12-16
-**Version:** v1.9.7 (Desktop released 2026-12-16, Antragsdialog zeigt Konto des Urlaubsjahres) ·
+**Version:** v1.9.8 (Desktop released 2026-12-16, Antragsdialog zeigt Fehlbetrag je Jahr) ·
+v1.9.7 (Desktop released 2026-12-16, Antragsdialog zeigt Konto des Urlaubsjahres) ·
 v1.9.6 (Desktop released 2026-12-16, Urlaubstage „gelten ab“) · Server auf
 `0cf8f2f` (deployed 2026-12-16 11:27, Urlaubstage/Jahr ab Stichtagsjahr per Korrekturbuchung,
 keine Migration, siehe CHANGELOG) · davor `81a3de0` (deployed 2026-12-14 10:13, Sonderurlaub +

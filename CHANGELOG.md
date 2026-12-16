@@ -9,7 +9,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
-### 🐛 Fixed — Antragsdialog zeigt Fehlbetrag vor dem Absenden (16.12.2026, App mit v1.9.8, nur Desktop)
+### 🐛 Fixed — Antragsdialog zeigt Fehlbetrag vor dem Absenden (16.12.2026 `621b979`, App mit v1.9.8, nur Desktop)
 
 **Anlass:** Urlaub 16.12.2026–08.01.2027 braucht 2026 sieben Tage, übrig sind drei. v1.9.7
 zeigte „Verfügbar 2026: 3“ neben „Erforderlich: 9“; die Sperre kam erst nach dem Klick als
@@ -540,6 +540,17 @@ Nächte (inklusive des 03:15-Laufs im Serverprozess) ist Gegenstand von Plan 09.
   Server, der noch initialisierte — `curl` scheiterte mit Exitcode 7. Eigene Nachprüfung
   (19:29:55 UTC) und unabhängige Prüfung durch den Orchestrator (19:31:48 UTC) bestätigen HTTP
   200. Siehe `deferred-items.md`, Plan 09.1-07, Befund 4.
+
+---
+
+## [1.9.8] - 2026-12-16
+
+Nur Desktop, kein Server-Deployment, keine Datenänderung (Details oben unter [Unreleased]).
+
+### 🐛 Fixed
+- **Fehlbetrag sofort sichtbar:** Der Antragsdialog zeigt je Urlaubskonto verfügbar, benötigt
+  und „Danach übrig“ oder rot „Es fehlen N Tage“; „Urlaub beantragen“ ist dann gesperrt.
+- Best-Practice-Zeile entfernt, Hinweis zum Jahreswechsel gekürzt.
 
 ---
 
