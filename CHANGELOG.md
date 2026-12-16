@@ -552,6 +552,17 @@ Nur Desktop, kein Server-Deployment, keine Datenänderung (Details oben unter [U
   und „Danach übrig“ oder rot „Es fehlen N Tage“; „Urlaub beantragen“ ist dann gesperrt.
 - Best-Practice-Zeile entfernt, Hinweis zum Jahreswechsel gekürzt.
 
+**Auslieferung belegt (16.12.2026):**
+- Release-Lauf `49858275323`: Windows und Linux im ersten Durchgang grün. Beide macOS-Jobs
+  wurden ohne einen einzigen Schritt abgebrochen („The job was not acquired by Runner of type
+  hosted even after multiple attempts“, GitHub-Kapazität für macOS). Ein erneuter Lauf nur
+  der fehlgeschlagenen Jobs war grün.
+- Es liegen `.dmg` (x64 und aarch64), `.exe`, `.msi`, `.AppImage`, `.deb` und `.rpm` vor.
+- `latest.json` meldet Version 1.9.8 mit 11 signierten Plattformeinträgen; alle URLs liefern
+  HTTP 200. Zwischen erstem Lauf und erneutem Lauf fehlten die macOS-Einträge darin.
+- Kein Server-Deployment. Der CI-Lauf `49858268557` scheiterte wieder an „Check for
+  hardcoded localhost URLs“ (vorbestehend, siehe v1.9.7).
+
 ---
 
 ## [1.9.7] - 2026-12-16
