@@ -530,6 +530,15 @@ Nur Desktop, kein Server-Deployment, keine Datenänderung (Details oben unter [U
   einem Urlaub im Folgejahr statt des Rests des laufenden Jahres; bei Urlaub über Silvester
   beide Konten. Die Vorprüfung misst jedes Jahr am eigenen Konto.
 
+**Auslieferung belegt (16.12.2026):**
+- Der Release-Lauf `49784649182` war auf allen Build-Zielen grün.
+- Es liegen `.dmg` (x64 und aarch64), `.exe`, `.msi`, `.AppImage`, `.deb` und `.rpm` vor.
+- `latest.json` meldet Version 1.9.7 mit 11 signierten Plattformeinträgen; alle URLs liefern
+  HTTP 200.
+- Kein Server-Deployment (nur `desktop/` geändert). Der CI-Lauf `49784644415` scheiterte wie
+  schon bei v1.9.6 an „Check for hardcoded localhost URLs“ wegen
+  `desktop/src/lib/tauriHttpClient.test.ts` (vorbestehend, nicht Teil dieser Änderung).
+
 ---
 
 ## [1.9.6] - 2026-12-16
