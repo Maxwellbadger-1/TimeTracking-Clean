@@ -6,6 +6,8 @@ nächste Jahr zählt erst ab 01.01.; Server mit derselben Prüfung) ·
 v1.9.8 (Desktop released 2026-12-16, Antragsdialog zeigt Fehlbetrag je Jahr) ·
 v1.9.7 (Desktop released 2026-12-16, Antragsdialog zeigt Konto des Urlaubsjahres) ·
 v1.9.6 (Desktop released 2026-12-16, Urlaubstage „gelten ab“) · Server auf
+`cbb5098` (deployed 2026-12-16 21:20, Übertrag fürs nächste Jahr zählt bei neuen Anträgen erst
+ab 01.01., keine Migration) · davor
 `0cf8f2f` (deployed 2026-12-16 11:27, Urlaubstage/Jahr ab Stichtagsjahr per Korrekturbuchung,
 keine Migration, siehe CHANGELOG) · davor `81a3de0` (deployed 2026-12-14 10:13, Sonderurlaub +
 Migration 016 live) · davor `65e3518` (deployed 2026-12-14,

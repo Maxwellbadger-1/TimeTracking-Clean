@@ -589,6 +589,20 @@ Desktop und Server (Details oben unter [Unreleased]). Keine Migration, keine Dat
 - **Urlaubskonto im Antrag als Tabelle:** eine Zeile je Jahr mit Verfügbar, Benötigt,
   Danach; Fehlbetrag rot, eine kurze Zeile darunter.
 
+**Auslieferung belegt (16.12.2026):**
+- Server: Deploy-Lauf `49894392193` grün (Commit `5c6bff4`), Server steht auf `cbb5098`.
+  `/api/health` ok, neue PID 742041, WAL und SHM regulär verknüpft, `availableForNewVacation`
+  im ausgelieferten `dist/`. Vor dem Deployment keine abgehängte WAL (PID 738299).
+- Release-Lauf `49894421464`: Windows und Linux im ersten Durchgang grün, beide macOS-Jobs
+  wieder ohne Schritt abgebrochen („not acquired by Runner … after multiple attempts“, GitHub
+  meldet Kapazitätsengpass bei macOS). Repository ist öffentlich, Actions-Minuten sind also
+  nicht die Ursache. Erneuter Lauf nur der fehlgeschlagenen Jobs grün.
+- `latest.json` meldet 1.9.9 mit 11 signierten Plattformeinträgen; alle URLs liefern HTTP 200.
+- CI-Lauf `49894392606` scheiterte wieder nur an „Check for hardcoded localhost URLs“
+  (vorbestehend, siehe v1.9.7).
+- Funktionstest auf der Produktion (Login, Buchung) nicht durchgeführt: keine Zugangsdaten
+  für die Produktion in dieser Sitzung.
+
 ---
 
 ## [1.9.8] - 2026-12-16
