@@ -1,6 +1,7 @@
 # PLAN — Automatische, krisensichere Datensicherung (Muster DPolG)
 
-**Erstellt:** 2026-12-15 · **Status:** umgesetzt am 15.12.2026 (Teil A und B; offen nur der Schritt am Mac mini, A6.4)
+**Erstellt:** 2026-12-15 · **Status:** abgeschlossen. Teil A und B umgesetzt am 15.12.2026. Mac mini A6.4 belegt am 16.12.2026: Abholung 05:45 bestätigt, `letzte_abholung` = `timetracker_2026-12-16_0130`.
+**Nachtrag 16.12.2026:** Der Mac mini hat die Ordner neu geordnet. Sicherungen liegen jetzt in iCloud `Backups/TimeTracker/`, Skripte und Schlüssel in `Backups/_Einrichtung/TimeTracker/`. Siehe `docs/BACKUP.md`.
 **Nachtrag 15.12.2026 (Anwender):** Ablageziel auf dem Mac ist **iCloud Drive** statt OneDrive. Wo unten „OneDrive" steht, gilt iCloud Drive (`~/Library/Mobile Documents/com~apple~CloudDocs/TimeTracker-Backups`).
 **Anlass:** Prüfung der Sicherungen am 15.12.2026 (Befunde unten in Abschnitt 1).
 **Vorlage:** `DPolG Booking/ops/backup/` und `DPolG Booking/docs/BACKUP.md` (vollständig gelesen,

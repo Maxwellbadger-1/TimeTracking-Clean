@@ -423,7 +423,7 @@ geschlossen durch Plan 14-02, siehe `14-WR07-ENTSCHEIDUNG.md`.
 | Database | 🟢 Healthy | SQLite WAL mode, 48 MB |
 | Session Management | 🟢 Healthy | bcrypt + HttpOnly cookies |
 | WebSocket | 🟢 Healthy | Real-time sync active |
-| Backups | 🟡 Teilweise | 02:00 Sicherung + Begleitdatei (Server), 02:30 Test-Wiederherstellung + AES-256 (systemd, seit 15.12.2026), 09:45 Wachhund (ntfy). **Abholung durch den Mac mini noch nicht eingerichtet** — bis dahin liegen alle Kopien auf dem Server. `docs/BACKUP.md` |
+| Backups | 🟢 Healthy | 02:00 Sicherung + Begleitdatei (Server), 02:30 Test-Wiederherstellung + AES-256 (systemd, seit 15.12.2026), 05:45 Abholung durch den Mac mini nach iCloud Drive `Backups/TimeTracker/`, 09:45 Wachhund (ntfy). Erste Nacht belegt 16.12.2026: Prüflauf 8045 Zeilen exakt, Mac-Bestätigung 05:45. `docs/BACKUP.md` |
 
 ### Desktop Apps
 | Platform | Status | Version | Details |

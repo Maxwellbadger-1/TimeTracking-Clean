@@ -1,6 +1,6 @@
 # Datensicherung
 
-Stand: 2026-12-15. Skripte unter [`ops/backup/`](../ops/backup/). Plan und Begründungen:
+Stand: 2026-12-16. Skripte unter [`ops/backup/`](../ops/backup/). Plan und Begründungen:
 [`.planning/quick/261215-bak-automatische-datensicherung/PLAN.md`](../.planning/quick/261215-bak-automatische-datensicherung/PLAN.md).
 Muster übernommen aus dem DPolG-Buchungssystem (`DPolG Booking/docs/BACKUP.md`), angepasst an SQLite.
 
@@ -14,8 +14,8 @@ Muster übernommen aus dem DPolG-Buchungssystem (`DPolG Booking/docs/BACKUP.md`)
                               foreign_key_check, Zeilen + Migration exakt) -> AES-256 (gpg)
                               mit Entschlüsselungsprobe -> Ablage lokal + zur Abholung
 05:45  Mac mini (launchd)     holt die verschlüsselte Kopie per SSH (Benutzer ttbackup,
-                              nur list/get/ack) -> iCloud Drive/TimeTracker-Backups
-                              + ~/TimeTracker-Backups -> bestätigt beim Server
+                              nur list/get/ack) -> iCloud Drive/Backups/TimeTracker
+                              + lokale Kopie am Mac -> bestätigt beim Server
 09:45  Server (systemd)       Wachhund: Push (ntfy), wenn Sicherung > 26 h oder
                               iCloud-Bestätigung > 50 h alt; sonntags "alles in Ordnung"
 ```
@@ -29,8 +29,8 @@ ausschließlich auf der fertigen Sicherungsdatei und bricht ab, sobald ein Pfad 
 | Server `/home/ubuntu/TimeTracking-Clean/backups/` | `database-backup-*.db` + `.manifest` (App, Wiederherstellen über die Oberfläche) | letzte 30 |
 | Server `/var/backups/timetracker/lokal/` | `timetracker_*.db` + `.manifest`, geprüft, unverschlüsselt, nur root | 14 + Monatserste 12 Monate |
 | Server `/var/backups/timetracker/extern/` | `timetracker_*.tar.gpg` + `.sha256` zur Abholung | 7 |
-| iCloud Drive `TimeTracker-Backups/` (auch auf jedem anderen mit iCloud verbundenen Rechner) | `timetracker_*.tar.gpg` | 30 + Monatserste 24 Monate |
-| Mac `~/TimeTracker-Backups/` | `timetracker_*.tar.gpg` | 14 |
+| iCloud Drive `Backups/TimeTracker/` (auch auf jedem anderen mit iCloud verbundenen Rechner) | `timetracker_*.tar.gpg` | 30 + Monatserste 24 Monate |
+| Mac, lokaler Ordner (Pfad: `abholung.sh` der Mac-Fassung) | `timetracker_*.tar.gpg` | 14 |
 | Server `/home/ubuntu/databases/backups/` | `production.stopped_*` (bei jedem Deployment, Server gestoppt) | siehe `deploy-server.yml` |
 
 Eine Sicherung ist rund 2 MB groß (Stand Dez. 2026). Dateinamen tragen die **UTC**-Zeit des
@@ -122,11 +122,18 @@ ssh -i .ssh/oracle_server.key ubuntu@129.159.8.19 'sudo bash /tmp/timetracker-ba
 ```
 
 **Mac mini** (bash 3.2 genügt; unabhängig von der DPolG-Abholung `de.dpolg.backup-abholung`).
-Übergabe wie bei DPolG über iCloud Drive, Ordner `TimeTracker-Backup-Mac` (Kopie von
-`ops/backup/mac/` plus `ANLEITUNG.txt`/`CLAUDE.md`):
+Übergabe wie bei DPolG über iCloud Drive, Ordner `Backups/_Einrichtung/TimeTracker/`
+(Skripte, `ANLEITUNG.txt`, `CLAUDE.md`, `mac-schluessel.pub`). Die Sicherungen liegen in
+`Backups/TimeTracker/`, die Übersicht beider Systeme in `Backups/LIESMICH.txt`.
+**Maßgeblich ist die am Mac angepasste Fassung in `Backups/_Einrichtung/TimeTracker/`**, nicht
+`ops/backup/mac/` im Repo. Der Mac mini hat den Ablageort dort auf `Backups/TimeTracker`
+umgestellt. Wer die Mac-Skripte ändert, nimmt diese Fassung als Grundlage. Die alten Ordner
+`TimeTracker-Backup-Mac/` und `TimeTracker-Backups/` nicht neu anlegen.
 ```bash
-bash ~/Library/Mobile\ Documents/com~apple~CloudDocs/TimeTracker-Backup-Mac/install.sh   # optional: anderer Basisordner als Argument
+bash ~/Library/Mobile\ Documents/com~apple~CloudDocs/Backups/_Einrichtung/TimeTracker/install.sh
 ```
+Eingerichtet am 15.12.2026, Mac-Schlüssel `SHA256:Pvz0q/K/ynmGh4xPLgHQMDNtMOhuQHbk/AM1pkqSl40`.
+Die erste automatische Abholung lief am 16.12.2026 um 05:45 und wurde bestätigt.
 Das Skript legt den öffentlichen Schlüssel als `mac-schluessel.pub` in diesen iCloud-Ordner und
 gibt außerdem die fertige Zeile `restrict,command="/usr/local/sbin/timetracker-backup-serve" ssh-ed25519 …`
 aus. Sie gehört auf dem Server nach `/var/lib/ttbackup/.ssh/authorized_keys`:

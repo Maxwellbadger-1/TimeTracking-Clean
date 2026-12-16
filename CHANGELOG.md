@@ -30,6 +30,10 @@ wie die Live-Datenbank, Fehlschläge meldete niemand, Rückblick ≈ 4 Wochen. P
 - **Getestet nur mit Kopien:** 8 Unit-Tests; 20/20 Sandbox-Prüfungen auf dem Server
   (9 Fehlerfälle, Live-DB nachweislich unverändert, 13/13 Alarme zugestellt); Abholung über
   echtes sshd mit temporärem Schlüssel (danach entfernt).
+- **Erste echte Nacht (16.12.2026):**
+  - Prüflauf 02:30: 21 Tabellen und 8045 Zeilen exakt, Migration 016.
+  - Mac mini 05:45: beide Sicherungen abgeholt, in iCloud `Backups/TimeTracker/` abgelegt und bestätigt.
+  - WAL des Servers danach regulär verknüpft.
 
 ### 🐛 Fixed — Sicherung und Wiederherstellung (15.12.2026)
 
