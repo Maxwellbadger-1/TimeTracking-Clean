@@ -9,7 +9,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
-### 🐛 Fixed — Urlaubstage/Jahr gelten ab Stichtagsjahr, ohne Resturlaub zu verlieren (16.12.2026)
+### 🐛 Fixed — Urlaubstage/Jahr gelten ab Stichtagsjahr, ohne Resturlaub zu verlieren (Server 16.12.2026 `0cf8f2f`, App mit v1.9.6)
 
 **Anlass:** Bei zwei Mitarbeiterinnen steht seit dem Start ein Behelfswert als Jahresanspruch.
 Zum neuen Jahr muss der richtige Wert gelten, der Resturlaub muss erhalten bleiben.
@@ -492,6 +492,22 @@ Nächte (inklusive des 03:15-Laufs im Serverprozess) ist Gegenstand von Plan 09.
   Server, der noch initialisierte — `curl` scheiterte mit Exitcode 7. Eigene Nachprüfung
   (19:29:55 UTC) und unabhängige Prüfung durch den Orchestrator (19:31:48 UTC) bestätigen HTTP
   200. Siehe `deferred-items.md`, Plan 09.1-07, Befund 4.
+
+---
+
+## [1.9.6] - 2026-12-16
+
+App-Teil zur Umstellung der Urlaubstage ab Stichtagsjahr. Die Serverseite ist seit `0cf8f2f`
+live (Details oben unter [Unreleased]). Keine Datenänderung durch das Release.
+
+### ✨ Added
+- **„Neue Urlaubstage gelten ab"** in „Benutzer bearbeiten“, sichtbar sobald sich die
+  Urlaubstage ändern. Zur Wahl stehen der 01.01. des nächsten Jahres (empfohlen) und das
+  laufende Jahr. Ein Hinweis erklärt jeweils, was mit dem laufenden Urlaubskonto und dem
+  Resturlaub passiert.
+
+**Hinweis:** Clients bis v1.9.5 funktionieren weiter. Der Server wendet bei ihnen
+automatisch „ab nächstem Jahr“ an; das laufende Konto bleibt unberührt.
 
 ---
 

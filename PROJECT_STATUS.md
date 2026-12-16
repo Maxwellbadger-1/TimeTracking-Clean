@@ -1,8 +1,10 @@
 # Project Status Dashboard
 
-**Last Updated:** 2026-12-14
-**Version:** v1.9.5 (Desktop released 2026-12-14, Sonderurlaub + Jahresauswahl) · Server auf
-`81a3de0` (deployed 2026-12-14 10:13, Sonderurlaub + Migration 016 live, siehe CHANGELOG) · davor `65e3518` (deployed 2026-12-14,
+**Last Updated:** 2026-12-16
+**Version:** v1.9.6 (Desktop released 2026-12-16, Urlaubstage „gelten ab“) · Server auf
+`0cf8f2f` (deployed 2026-12-16 11:27, Urlaubstage/Jahr ab Stichtagsjahr per Korrekturbuchung,
+keine Migration, siehe CHANGELOG) · davor `81a3de0` (deployed 2026-12-14 10:13, Sonderurlaub +
+Migration 016 live) · davor `65e3518` (deployed 2026-12-14,
 Abwesenheitsanträge fürs Folgejahr für den Admin sichtbar; davor `7e7c97b` vom 2026-12-07:
 Jahreswechsel-Härtung, Urlaub über den Jahreswechsel, Übertrag 1:1 inkl. Minus)
 **Status:** 🟢 Healthy - 2-Tier Workflow Operational
