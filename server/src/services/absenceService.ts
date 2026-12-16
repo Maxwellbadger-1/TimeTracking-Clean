@@ -9,7 +9,7 @@ import { getUserById, getUserByIdIncludingDeleted } from './userService.js';
 // `getOvertimeBalance` bleibt fuer alle Anzeigewerte unveraendert im Einsatz.
 import { getAvailableOvertimeBalance } from './overtimeTransactionService.js';
 import { broadcastEvent } from '../websocket/server.js';
-import { formatDate } from '../utils/timezone.js';
+import { formatDate, getCurrentYear } from '../utils/timezone.js';
 import { recordVacationTransaction } from './vacationTransactionService.js';
 import { calculateCarryoverIntoYear, calculateProRataVacationDays, upsertVacationBalance } from './vacationBalanceService.js';
 import { createWorkPeriodContext } from './workPeriodContext.js';
@@ -254,6 +254,31 @@ export function checkTimeEntriesInPeriod(
 }
 
 /**
+ * Tage, gegen die ein NEUER Urlaubsantrag für `year` geprüft wird (seit 16.12.2026).
+ *
+ * Für ein künftiges Jahr zählt ein positiver Übertrag noch nicht. Er folgt laufend dem Rest
+ * des Vorjahres (syncCarryoverIntoFollowingYear) — dieselben Tage standen damit zweimal zur
+ * Verfügung: im Dezember 2026 als Rest 2026 und zugleich als Übertrag im Konto 2027. Wer 2027
+ * bis auf den Übertrag verplante und danach die Resttage 2026 nahm, rutschte 2027 ins Minus,
+ * ohne dass eine Prüfung anschlug. Ab dem 01.01. ist das Jahr das laufende, der Übertrag zählt
+ * dann normal. Ein negativer Übertrag mindert weiterhin (vorsichtig gerechnet).
+ *
+ * Die App rechnet im Antragsformular dieselbe Regel nach (desktop/src/utils/vacationYearSplit.ts,
+ * `availableForNewVacation`).
+ */
+export function availableForNewVacation(
+  balance: { remaining: number; carryover: number },
+  year: number,
+  currentYear: number
+): number {
+  const remaining = Number(balance.remaining) || 0;
+  if (year <= currentYear) {
+    return remaining;
+  }
+  return remaining - Math.max(0, Number(balance.carryover) || 0);
+}
+
+/**
  * Check if user has enough vacation days
  */
 export function hasEnoughVacationDays(
@@ -279,10 +304,12 @@ export function hasEnoughVacationDays(
     }
   }
 
-  logger.debug({ remaining: balance.remaining, requestedDays, hasEnough: balance.remaining >= requestedDays }, '📊 Comparison');
+  const available = availableForNewVacation(balance, year, getCurrentYear());
+
+  logger.debug({ remaining: balance.remaining, carryover: balance.carryover, available, requestedDays, hasEnough: available >= requestedDays }, '📊 Comparison');
   logger.debug('🔥🔥🔥 END hasEnoughVacationDays DEBUG 🔥🔥🔥');
 
-  return balance.remaining >= requestedDays;
+  return available >= requestedDays;
 }
 
 interface PaginatedResult<T> {

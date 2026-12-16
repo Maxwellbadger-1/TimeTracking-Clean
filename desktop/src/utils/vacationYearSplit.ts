@@ -73,6 +73,26 @@ export function findVacationShortfall(
   return null;
 }
 
+/**
+ * Tage, die ein neuer Urlaubsantrag in `year` nutzen darf (Desktop v1.9.9).
+ *
+ * Für ein künftiges Jahr zählt ein positiver Übertrag erst ab dem 01.01. Bis v1.9.8 stand im
+ * Dezember 2026 beim Konto 2027 „Verfügbar: 21“ (18 Anspruch + 3 Rest 2026), während dieselben
+ * 3 Tage auch noch im Konto 2026 angeboten wurden. Gleiche Regel wie der Server
+ * (`availableForNewVacation`, server/src/services/absenceService.ts).
+ */
+export function availableForNewVacation(
+  balance: { remaining: number; carryover: number },
+  year: number,
+  currentYear: number
+): number {
+  const remaining = Number(balance.remaining) || 0;
+  if (year <= currentYear) {
+    return remaining;
+  }
+  return remaining - Math.max(0, Number(balance.carryover) || 0);
+}
+
 export interface BalanceYear {
   year: number;
   /**

@@ -7,7 +7,7 @@
  * Ausführung: npx tsx src/utils/vacationYearSplit.test.ts
  */
 import assert from 'node:assert/strict';
-import { splitDateRangeByYear, findVacationShortfall, getBalanceYears } from './vacationYearSplit';
+import { splitDateRangeByYear, findVacationShortfall, getBalanceYears, availableForNewVacation } from './vacationYearSplit';
 import { countWorkingDaysForUser } from './timeUtils';
 import type { WorkTimePeriod } from '../types';
 
@@ -157,6 +157,37 @@ test('Vorjahr (Nacherfassung im Januar) → nicht abfragen, Server prüft', () =
     { year: 2026, queryable: false },
     { year: 2027, queryable: true },
   ]);
+});
+
+// --- availableForNewVacation (v1.9.9): Übertrag im künftigen Jahr zählt erst ab 01.01. ---
+
+test('Screenshot-Fall: Konto 2027 im Dezember 2026 → 18 statt 21', () => {
+  assert.equal(availableForNewVacation({ remaining: 21, carryover: 3 }, 2027, 2026), 18);
+});
+
+test('laufendes Jahr → Rest inklusive Übertrag', () => {
+  assert.equal(availableForNewVacation({ remaining: 21, carryover: 3 }, 2027, 2027), 21);
+  assert.equal(availableForNewVacation({ remaining: 3, carryover: 0 }, 2026, 2026), 3);
+});
+
+test('negativer Übertrag mindert weiterhin', () => {
+  assert.equal(availableForNewVacation({ remaining: 16, carryover: -2 }, 2027, 2026), 16);
+});
+
+test('Screenshot-Fall gesamt: 2026 fehlt, 2027 mit 18 geprüft', () => {
+  const remaining = new Map<number, number | undefined>([
+    [2026, availableForNewVacation({ remaining: 3, carryover: 0 }, 2026, 2026)],
+    [2027, availableForNewVacation({ remaining: 21, carryover: 3 }, 2027, 2026)],
+  ]);
+  assert.deepEqual(
+    findVacationShortfall([{ year: 2026, days: 7 }, { year: 2027, days: 11 }], remaining),
+    { year: 2026, days: 7, remaining: 3 }
+  );
+  // 20 Tage in 2027, im Dezember beantragt: früher angenommen (21), jetzt Fehlbetrag
+  assert.deepEqual(
+    findVacationShortfall([{ year: 2027, days: 20 }], remaining),
+    { year: 2027, days: 20, remaining: 18 }
+  );
 });
 
 if (failed > 0) {

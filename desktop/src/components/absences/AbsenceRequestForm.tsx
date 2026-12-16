@@ -21,6 +21,7 @@ import {
   splitDateRangeByYear,
   findVacationShortfall,
   getBalanceYears,
+  availableForNewVacation,
   type YearDemand,
 } from '../../utils/vacationYearSplit';
 import type { AbsenceType } from '../../types';
@@ -80,8 +81,13 @@ export function AbsenceRequestForm({ isOpen, onClose }: AbsenceRequestFormProps)
   const balanceQueries = useVacationBalancesForYears(selectedUserId, queryableYears);
   const balanceByYear = new Map(queryableYears.map((year, index) => [year, balanceQueries[index]]));
   const demandByYear = new Map((yearDemands ?? []).map((demand) => [demand.year, demand.days]));
+  // Für das nächste Jahr ohne Übertrag (v1.9.9): Der Rest des laufenden Jahres zählt dort erst
+  // ab dem 01.01. — sonst stünden dieselben Tage in beiden Jahren zur Verfügung.
   const remainingByYear = new Map<number, number | undefined>(
-    queryableYears.map((year) => [year, balanceByYear.get(year)?.data?.remaining])
+    queryableYears.map((year) => {
+      const balance = balanceByYear.get(year)?.data;
+      return [year, balance ? availableForNewVacation(balance, year, currentYear) : undefined];
+    })
   );
   // Fehlbetrag schon vor dem Absenden zeigen und den Knopf sperren (v1.9.8) — bis v1.9.7 kam
   // die Meldung erst nach dem Klick. Unbekannte Konten (laden, andere Jahre) prüft der Server.
@@ -134,6 +140,7 @@ export function AbsenceRequestForm({ isOpen, onClose }: AbsenceRequestFormProps)
 
   const previewUnavailable = periodsError || holidaysError || rangeOutsideHolidayWindow;
   const previewLoading = loadingPeriods || loadingHolidays;
+  const previewReady = !previewUnavailable && !previewLoading && requiredDays !== null && requiredHours !== null;
 
   useEffect(() => {
     if (
@@ -282,70 +289,71 @@ export function AbsenceRequestForm({ isOpen, onClose }: AbsenceRequestFormProps)
 
   const getBalanceInfo = () => {
     if (type === 'vacation') {
-      // Je Jahr das Konto, von dem der Urlaub abgezogen wird: verfügbar, benötigt und was danach
-      // bleibt — oder wie viele Tage fehlen (v1.9.8, Muster „Saldo nach Antrag“).
-      const days = (count: number) => `${count} ${count === 1 ? 'Tag' : 'Tage'}`;
+      // Eine Zeile je Jahr: verfügbar, benötigt, danach (v1.9.9). Bis v1.9.8 mehrere Sätze je
+      // Jahr plus Hinweisabsatz; die Zahlen sagen dasselbe kürzer.
+      const num = (value: number) => value.toLocaleString('de-DE', { maximumFractionDigits: 2 });
+      const cell = 'py-1.5 text-right tabular-nums';
+
+      // Fehlt es nur, weil der Übertrag noch nicht zählt, hilft Warten bis zum 01.01.
+      const shortfallBalance = vacationShortfall ? balanceByYear.get(vacationShortfall.year)?.data : undefined;
+      const shortfallDays = vacationShortfall ? vacationShortfall.days - vacationShortfall.remaining : 0;
+      const carryoverWouldCover =
+        vacationShortfall !== null &&
+        shortfallBalance !== undefined &&
+        vacationShortfall.year > currentYear &&
+        vacationShortfall.days <= shortfallBalance.remaining;
 
       return (
-        <div className="p-3 bg-purple-50 dark:bg-purple-900/20 rounded-lg space-y-3">
-          {balanceYears.map(({ year, queryable }) => {
-            const need = demandByYear.get(year);
+        <div className="p-3 bg-purple-50 dark:bg-purple-900/20 rounded-lg space-y-2">
+          <table className="w-full text-sm text-purple-950 dark:text-purple-100">
+            <thead>
+              <tr className="text-xs text-purple-700 dark:text-purple-300">
+                <th className="pb-1 text-left font-medium">Urlaub</th>
+                <th className="pb-1 text-right font-medium">Verfügbar</th>
+                <th className="pb-1 text-right font-medium">Benötigt</th>
+                <th className="pb-1 text-right font-medium">Danach</th>
+              </tr>
+            </thead>
+            <tbody>
+              {balanceYears.map(({ year, queryable }) => {
+                const need = demandByYear.get(year);
+                const query = balanceByYear.get(year);
+                const balance = query?.data;
+                const available = balance ? availableForNewVacation(balance, year, currentYear) : undefined;
+                const rest = available !== undefined && need !== undefined ? available - need : undefined;
 
-            if (!queryable) {
-              return (
-                <div key={year} className="text-sm text-purple-900 dark:text-purple-200">
-                  <p className="font-semibold">Urlaubskonto {year}</p>
-                  <p>
-                    {need !== undefined && `Benötigt: ${days(need)} · `}wird beim Absenden geprüft
-                  </p>
-                </div>
-              );
-            }
-
-            const query = balanceByYear.get(year);
-            const balance = query?.data;
-            const pending = balance?.pending || 0;
-            const taken = balance?.taken || 0;
-            const rest = balance && need !== undefined ? balance.remaining - need : undefined;
-
-            return (
-              <div key={year} className="text-sm text-purple-900 dark:text-purple-200">
-                <p className="font-semibold">Urlaubskonto {year}</p>
-                {query?.isError ? (
-                  <p>Konnte nicht geladen werden</p>
-                ) : !balance ? (
-                  <p>…</p>
-                ) : (
-                  <>
-                    <p>
-                      Verfügbar: {days(balance.remaining)}
-                      {need !== undefined && ` · Benötigt: ${days(need)}`}
-                    </p>
-                    {rest !== undefined &&
-                      (rest < 0 ? (
-                        <p className="font-semibold text-red-700 dark:text-red-400">
-                          Es fehlen {days(-rest)}.
-                        </p>
-                      ) : (
-                        <p>Danach übrig: {days(rest)}</p>
-                      ))}
-                    {(pending > 0 || taken > 0) && (
-                      <p className="text-xs text-purple-700 dark:text-purple-300 mt-0.5">
-                        {taken > 0 && `${taken} bereits genehmigt`}
-                        {pending > 0 && taken > 0 && ' · '}
-                        {pending > 0 && `${pending} beantragt`}
-                      </p>
+                return (
+                  <tr key={year} className="border-t border-purple-200 dark:border-purple-800">
+                    <td className="py-1.5 font-semibold">{year}</td>
+                    {!queryable || query?.isError ? (
+                      <td colSpan={3} className="py-1.5 text-right text-purple-700 dark:text-purple-300">
+                        {need !== undefined && `${num(need)} benötigt · `}
+                        {query?.isError ? 'Konto nicht geladen' : 'wird beim Absenden geprüft'}
+                      </td>
+                    ) : (
+                      <>
+                        <td className={cell}>{available !== undefined ? num(available) : '…'}</td>
+                        <td className={cell}>{need !== undefined ? num(need) : '…'}</td>
+                        <td
+                          className={`${cell} ${
+                            rest !== undefined && rest < 0 ? 'font-bold text-red-700 dark:text-red-400' : ''
+                          }`}
+                        >
+                          {rest !== undefined ? num(rest) : '…'}
+                        </td>
+                      </>
                     )}
-                  </>
-                )}
-              </div>
-            );
-          })}
+                  </tr>
+                );
+              })}
+            </tbody>
+          </table>
           {vacationShortfall && (
-            <p className="text-sm text-red-700 dark:text-red-400 border-t border-purple-200 dark:border-purple-800 pt-2">
-              So kann der Urlaub nicht beantragt werden. Bitte den Zeitraum kürzen oder die
-              fehlenden Tage anders abdecken, z. B. mit Überstundenausgleich oder unbezahltem
-              Urlaub.
+            <p className="text-sm font-medium text-red-700 dark:text-red-400">
+              In {vacationShortfall.year} {shortfallDays === 1 ? 'fehlt 1 Tag' : `fehlen ${num(shortfallDays)} Tage`}.{' '}
+              {carryoverWouldCover
+                ? `Der Rest aus ${currentYear} kommt am 1. Januar dazu.`
+                : 'Bitte den Zeitraum kürzen.'}
             </p>
           )}
         </div>
@@ -422,7 +430,9 @@ export function AbsenceRequestForm({ isOpen, onClose }: AbsenceRequestFormProps)
           />
         </div>
 
-        {/* Required Days & Hours Preview */}
+        {/* Required Days & Hours Preview — bei Urlaub steht „Benötigt“ je Jahr in der Tabelle
+            darunter (v1.9.9); die Box bleibt dort nur für Laden und Fehler. */}
+        {!(type === 'vacation' && previewReady) && (
         <div className="p-3 bg-blue-50 dark:bg-blue-900/20 rounded-lg">
           {previewUnavailable ? (
             <p className="text-sm text-blue-900 dark:text-blue-200">
@@ -441,17 +451,10 @@ export function AbsenceRequestForm({ isOpen, onClose }: AbsenceRequestFormProps)
                   <strong>Gutschrift:</strong> {formatOvertimeHours(requiredHours)} (Soll-Stunden der Tage nach Arbeitszeitmodell)
                 </p>
               )}
-              {type === 'vacation' &&
-                yearDemands !== null &&
-                yearDemands.filter((demand) => demand.days > 0).length > 1 && (
-                  <p className="text-xs text-blue-700 dark:text-blue-300 mt-1">
-                    Urlaub über den Jahreswechsel: Jedes Jahr wird von seinem eigenen
-                    Urlaubskonto abgezogen.
-                  </p>
-                )}
             </>
           )}
         </div>
+        )}
 
         {/* Balance Info */}
         {getBalanceInfo()}

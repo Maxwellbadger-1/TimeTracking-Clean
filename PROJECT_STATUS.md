@@ -1,7 +1,9 @@
 # Project Status Dashboard
 
 **Last Updated:** 2026-12-16
-**Version:** v1.9.8 (Desktop released 2026-12-16, Antragsdialog zeigt Fehlbetrag je Jahr) ·
+**Version:** v1.9.9 (Desktop released 2026-12-16, Urlaubskonto als Tabelle, Übertrag fürs
+nächste Jahr zählt erst ab 01.01.; Server mit derselben Prüfung) ·
+v1.9.8 (Desktop released 2026-12-16, Antragsdialog zeigt Fehlbetrag je Jahr) ·
 v1.9.7 (Desktop released 2026-12-16, Antragsdialog zeigt Konto des Urlaubsjahres) ·
 v1.9.6 (Desktop released 2026-12-16, Urlaubstage „gelten ab“) · Server auf
 `0cf8f2f` (deployed 2026-12-16 11:27, Urlaubstage/Jahr ab Stichtagsjahr per Korrekturbuchung,

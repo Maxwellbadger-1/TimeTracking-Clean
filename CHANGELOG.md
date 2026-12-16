@@ -9,6 +9,42 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### 🐛 Fixed — Resttage nicht mehr doppelt verfügbar; Urlaubskonto als Tabelle (16.12.2026, Server + App mit v1.9.9)
+
+**Anlass:** Im Dezember 2026 zeigte der Antragsdialog „Verfügbar 2026: 3“ und zugleich
+„Verfügbar 2027: 21“ (18 Anspruch + 3 Übertrag). Dieselben 3 Resttage standen damit zweimal
+zur Verfügung. Der Übertrag folgt laufend dem Rest des Vorjahres
+(`syncCarryoverIntoFollowingYear`), der Server prüfte aber jedes Jahr für sich
+(`hasEnoughVacationDays` gegen `remaining`). Wer 2027 mit 21 Tagen verplante und danach die
+3 Tage 2026 nahm, landete 2027 bei −3, ohne dass eine Prüfung anschlug.
+
+**Regel jetzt (Server und App gleich, `availableForNewVacation`):** Für ein künftiges Jahr
+zählt ein positiver Übertrag bei neuen Anträgen erst ab dem 01.01. Bis dahin gilt dort nur
+der Anspruch. Ein negativer Übertrag mindert weiterhin. Gespeicherte Konten und bestehende
+Anträge ändern sich nicht. So machen es auch gängige HR-Systeme: Ein Tag ist nie in zwei
+Jahren gleichzeitig verfügbar.
+
+**Dialog** (`AbsenceRequestForm.tsx`, nach impeccable „distill“): Statt mehrerer Sätze je
+Jahr eine Tabelle „Urlaub · Verfügbar · Benötigt · Danach“, Fehlbetrag rot. Darunter nur bei
+Fehlbetrag eine Zeile: „Bitte den Zeitraum kürzen.“ oder, wenn der Übertrag reichen würde,
+„Der Rest aus 2026 kommt am 1. Januar dazu.“ Die blaue Box „Erforderlich“ entfällt bei Urlaub
+(bleibt für Laden/Fehler und andere Arten), ebenso „X genehmigt · Y beantragt“ und der
+Hinweisabsatz zu Überstundenausgleich/unbezahltem Urlaub.
+
+**Bekannte Grenze:** Anträge für 2027, die vor diesem Stand nur dank Übertrag durchgingen,
+bleiben gültig. Für sie gilt die alte Lücke weiter, falls danach noch Resttage 2026 genommen
+werden. Das war über die vorhandene Kopie (Stand August 2026) nicht prüfbar.
+
+**Geprüft:** Server `npx tsc --noEmit` sauber; neuer Test
+`vacationCarryoverFutureYear.test.ts` 7/7; volle Suite 57/61 Dateien grün, die 5
+Fehlschläge in 4 Dateien (Überstunden, Perioden, Backfill) treten identisch ohne die
+Änderung auf. App `npx tsc --noEmit` sauber, `vacationYearSplit.test.ts` 22/22. Dialog per
+Playwright gegen eine Kopie der Entwicklungsdatenbank (Silvia: Rest 2026 10, Übertrag 2027
+10): 23 Tage 2027 → 19 verfügbar, −4, Hinweis „kommt am 1. Januar dazu“, Knopf gesperrt;
+48 Tage → „Bitte den Zeitraum kürzen“; Jahreswechsel, Folgejahr, 2028 korrekt. Direkt über
+die API: 23 Tage 2027 abgelehnt („Insufficient vacation days remaining“, vorher angenommen),
+4 Tage angenommen.
+
 ### 🐛 Fixed — Antragsdialog zeigt Fehlbetrag vor dem Absenden (16.12.2026 `621b979`, App mit v1.9.8, nur Desktop)
 
 **Anlass:** Urlaub 16.12.2026–08.01.2027 braucht 2026 sieben Tage, übrig sind drei. v1.9.7
@@ -540,6 +576,18 @@ Nächte (inklusive des 03:15-Laufs im Serverprozess) ist Gegenstand von Plan 09.
   Server, der noch initialisierte — `curl` scheiterte mit Exitcode 7. Eigene Nachprüfung
   (19:29:55 UTC) und unabhängige Prüfung durch den Orchestrator (19:31:48 UTC) bestätigen HTTP
   200. Siehe `deferred-items.md`, Plan 09.1-07, Befund 4.
+
+---
+
+## [1.9.9] - 2026-12-16
+
+Desktop und Server (Details oben unter [Unreleased]). Keine Migration, keine Datenänderung.
+
+### 🐛 Fixed
+- **Resttage nicht mehr doppelt verfügbar:** Für das nächste Jahr zählt der Übertrag bei
+  neuen Anträgen erst ab dem 01.01. (Server prüft, App zeigt dasselbe).
+- **Urlaubskonto im Antrag als Tabelle:** eine Zeile je Jahr mit Verfügbar, Benötigt,
+  Danach; Fehlbetrag rot, eine kurze Zeile darunter.
 
 ---
 
