@@ -509,6 +509,14 @@ live (Details oben unter [Unreleased]). Keine Datenänderung durch das Release.
 **Hinweis:** Clients bis v1.9.5 funktionieren weiter. Der Server wendet bei ihnen
 automatisch „ab nächstem Jahr“ an; das laufende Konto bleibt unberührt.
 
+**Auslieferung belegt (16.12.2026):**
+- Der Release-Lauf `49775384033` war auf allen vier Build-Zielen grün.
+- Es liegen `.dmg` (x64 und aarch64), `.exe`, `.msi`, `.AppImage`, `.deb` und `.rpm` vor.
+- `latest.json` meldet Version 1.9.6 mit 11 signierten Plattformeinträgen; alle URLs liefern
+  HTTP 200.
+- Der Server-Deploy `0cf8f2f` lief ohne Migration, die WAL war vor und nach dem Neustart
+  verknüpft.
+
 ---
 
 ## [1.9.5] - 2026-12-14
