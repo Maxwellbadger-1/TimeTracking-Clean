@@ -30,7 +30,7 @@ ausschließlich auf der fertigen Sicherungsdatei und bricht ab, sobald ein Pfad 
 | Server `/var/backups/timetracker/lokal/` | `timetracker_*.db` + `.manifest`, geprüft, unverschlüsselt, nur root | 14 + Monatserste 12 Monate |
 | Server `/var/backups/timetracker/extern/` | `timetracker_*.tar.gpg` + `.sha256` zur Abholung | 7 |
 | iCloud Drive `Backups/TimeTracker/` (auch auf jedem anderen mit iCloud verbundenen Rechner) | `timetracker_*.tar.gpg` | 30 + Monatserste 24 Monate |
-| Mac, lokaler Ordner (Pfad: `abholung.sh` der Mac-Fassung) | `timetracker_*.tar.gpg` | 14 |
+| Mac `~/TimeTracker-Backups/` | `timetracker_*.tar.gpg` | 14 |
 | Server `/home/ubuntu/databases/backups/` | `production.stopped_*` (bei jedem Deployment, Server gestoppt) | siehe `deploy-server.yml` |
 
 Eine Sicherung ist rund 2 MB groß (Stand Dez. 2026). Dateinamen tragen die **UTC**-Zeit des
@@ -125,10 +125,13 @@ ssh -i .ssh/oracle_server.key ubuntu@129.159.8.19 'sudo bash /tmp/timetracker-ba
 Übergabe wie bei DPolG über iCloud Drive, Ordner `Backups/_Einrichtung/TimeTracker/`
 (Skripte, `ANLEITUNG.txt`, `CLAUDE.md`, `mac-schluessel.pub`). Die Sicherungen liegen in
 `Backups/TimeTracker/`, die Übersicht beider Systeme in `Backups/LIESMICH.txt`.
-**Maßgeblich ist die am Mac angepasste Fassung in `Backups/_Einrichtung/TimeTracker/`**, nicht
-`ops/backup/mac/` im Repo. Der Mac mini hat den Ablageort dort auf `Backups/TimeTracker`
-umgestellt. Wer die Mac-Skripte ändert, nimmt diese Fassung als Grundlage. Die alten Ordner
-`TimeTracker-Backup-Mac/` und `TimeTracker-Backups/` nicht neu anlegen.
+`ops/backup/mac/` im Repo und `Backups/_Einrichtung/TimeTracker/` sind seit 16.12.2026 gleich.
+`install.sh` legt die Sicherungen standardmäßig in `Backups/TimeTracker` ab. Nach einer
+Änderung im Repo die Skripte in den iCloud-Ordner kopieren, damit eine Neueinrichtung am Mac
+die aktuelle Fassung nimmt. Der Mac selbst liest seinen Ablageort aus
+`~/.timetracker-backup/ziel`; eine Änderung der Skripte wirkt dort erst nach erneutem
+`install.sh`. Die alten Ordner `TimeTracker-Backup-Mac/` und `TimeTracker-Backups/` (in iCloud)
+nicht neu anlegen.
 ```bash
 bash ~/Library/Mobile\ Documents/com~apple~CloudDocs/Backups/_Einrichtung/TimeTracker/install.sh
 ```

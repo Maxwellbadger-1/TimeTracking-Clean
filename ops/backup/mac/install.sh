@@ -4,7 +4,10 @@
 # Schlüssel, eigener Server-Benutzer).
 #
 # Ziel ist iCloud Drive (Entscheidung des Anwenders vom 15.12.2026 — nicht OneDrive).
-# Aufruf im Terminal (optional mit einem anderen Basisordner als Argument):
+# Ablage nach der Ordnung des Mac mini (16.12.2026, siehe iCloud Backups/LIESMICH.txt):
+#   Sicherungen  iCloud Drive/Backups/TimeTracker
+#   Einrichtung  iCloud Drive/Backups/_Einrichtung/TimeTracker (dieses Skript)
+# Aufruf im Terminal (optional mit einem anderen Zielordner als Argument):
 #   bash install.sh
 set -euo pipefail
 
@@ -19,13 +22,12 @@ HOSTKEY='129.159.8.19 ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAINmYEeJORXPzg4tlpb7P9b
 
 # 1. iCloud Drive als Ziel
 ICLOUD="$HOME/Library/Mobile Documents/com~apple~CloudDocs"
-BASIS=${1:-$ICLOUD}
-if [ ! -d "$BASIS" ]; then
-    echo "Ordner gibt es nicht: $BASIS"
+if [ -z "${1:-}" ] && [ ! -d "$ICLOUD" ]; then
+    echo "Ordner gibt es nicht: $ICLOUD"
     echo "iCloud Drive einschalten: Systemeinstellungen > Apple-ID > iCloud > iCloud Drive."
     exit 1
 fi
-ZIEL="$BASIS/TimeTracker-Backups"
+ZIEL=${1:-"$ICLOUD/Backups/TimeTracker"}
 echo "iCloud-Ziel: $ZIEL"
 
 # 2. Dateien einrichten
@@ -39,9 +41,9 @@ if [ ! -f "$DIR/id_ed25519" ]; then
     ssh-keygen -q -t ed25519 -N "" -C "timetracker-backup-macmini" -f "$DIR/id_ed25519"
     echo "Neuer Abhol-Schlüssel erzeugt."
 fi
-# Öffentlichen Teil (nie den privaten) neben das Skript legen. Liegt das Skript im
-# iCloud-Ordner "TimeTracker-Backup-Mac", kommt er so auf dem Windows-PC an und wird dort
-# auf dem Server freigeschaltet — wie bei der DPolG-Abholung.
+# Öffentlichen Teil (nie den privaten) neben das Skript legen. Liegt das Skript in
+# iCloud unter "Backups/_Einrichtung/TimeTracker", kommt er so auf dem Windows-PC an und
+# wird dort auf dem Server freigeschaltet — wie bei der DPolG-Abholung.
 cp "$DIR/id_ed25519.pub" "$QUELLE/mac-schluessel.pub" 2>/dev/null || true
 
 # 3. Nachtlauf um 05:45 (15 Min. nach der DPolG-Abholung) und nach jedem Start/Anmelden
