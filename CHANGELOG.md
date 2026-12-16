@@ -9,6 +9,28 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### 🐛 Fixed — Antragsdialog zeigt Fehlbetrag vor dem Absenden (16.12.2026, App mit v1.9.8, nur Desktop)
+
+**Anlass:** Urlaub 16.12.2026–08.01.2027 braucht 2026 sieben Tage, übrig sind drei. v1.9.7
+zeigte „Verfügbar 2026: 3“ neben „Erforderlich: 9“; die Sperre kam erst nach dem Klick als
+Meldung unter „Bis“. Man musste selbst rechnen.
+
+**Jetzt** (`AbsenceRequestForm.tsx`):
+- Je Jahr „Urlaubskonto 2026 — Verfügbar: X · Benötigt: Y“, darunter „Danach übrig: Z“ oder
+  rot „Es fehlen N Tage.“ (Muster „Saldo nach Antrag“).
+- Fehlt in einem Jahr etwas, ist „Urlaub beantragen“ gesperrt, mit Hinweis auf Kürzen,
+  Überstundenausgleich oder unbezahlten Urlaub. Die Prüfung ist dieselbe wie vorher beim
+  Absenden (`findVacationShortfall`) und wie auf dem Server.
+- Die Zeile „Tage mit 0h zählen nicht als Arbeitstage (Best Practice: Personio, DATEV, SAP)“
+  ist entfernt, der Hinweis zum Jahreswechsel gekürzt.
+
+**Entschieden (16.12.2026):** Kein Vorgriff auf das Folgejahr. Reicht der Rest eines Jahres
+nicht, bleibt der Antrag gesperrt, auch für Administratoren.
+
+**Geprüft:** `npx tsc --noEmit` sauber; Dialog per Playwright gegen eine Kopie der
+Entwicklungsdatenbank: Fehlbetrag über den Jahreswechsel (rot, Knopf gesperrt),
+Jahreswechsel ausreichend, Folgejahr, übernächstes Jahr (je Knopf aktiv).
+
 ### 🐛 Fixed — Antragsdialog zeigt das Urlaubskonto des Urlaubsjahres (16.12.2026 `fe87abc`, App mit v1.9.7, nur Desktop)
 
 **Anlass:** Ein Antrag für 15.–24.02.2027, gestellt im Dezember 2026, stand neben

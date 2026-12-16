@@ -79,6 +79,16 @@ export function AbsenceRequestForm({ isOpen, onClose }: AbsenceRequestFormProps)
   );
   const balanceQueries = useVacationBalancesForYears(selectedUserId, queryableYears);
   const balanceByYear = new Map(queryableYears.map((year, index) => [year, balanceQueries[index]]));
+  const demandByYear = new Map((yearDemands ?? []).map((demand) => [demand.year, demand.days]));
+  const remainingByYear = new Map<number, number | undefined>(
+    queryableYears.map((year) => [year, balanceByYear.get(year)?.data?.remaining])
+  );
+  // Fehlbetrag schon vor dem Absenden zeigen und den Knopf sperren (v1.9.8) — bis v1.9.7 kam
+  // die Meldung erst nach dem Klick. Unbekannte Konten (laden, andere Jahre) prüft der Server.
+  const vacationShortfall =
+    type === 'vacation' && yearDemands !== null
+      ? findVacationShortfall(yearDemands, remainingByYear)
+      : null;
 
   // Get selected user's data for work schedule
   // Employee: Use current user from auth store (users query is disabled)
@@ -193,22 +203,11 @@ export function AbsenceRequestForm({ isOpen, onClose }: AbsenceRequestFormProps)
     // aufteilt und annimmt (6 Tage Rest 2026, 28.12.–08.01. = 4 + 4 Tage), und maß einen
     // Urlaub ganz im Folgejahr am falschen Konto. Seit v1.9.7 sind laufendes und nächstes Jahr
     // bekannt (balanceByYear); weitere Jahre und Konten, die noch laden, prüft der Server.
-    if (type === 'vacation' && yearDemands !== null) {
-      const remainingByYear = new Map<number, number | undefined>(
-        queryableYears.map((year) => [year, balanceByYear.get(year)?.data?.remaining])
+    if (vacationShortfall) {
+      setEndDateError(
+        `${vacationShortfall.year}: ${vacationShortfall.days} Urlaubstage nötig, nur noch ${vacationShortfall.remaining} verfügbar`
       );
-      const shortfall = findVacationShortfall(yearDemands, remainingByYear);
-      if (shortfall) {
-        const spansYears = yearDemands.filter((demand) => demand.days > 0).length > 1;
-        setEndDateError(
-          spansYears
-            ? `${shortfall.year}: ${shortfall.days} Urlaubstage nötig, nur noch ${shortfall.remaining} verfügbar`
-            : shortfall.year === currentYear
-            ? `Du hast nur noch ${shortfall.remaining} Urlaubstage verfügbar`
-            : `Für ${shortfall.year} sind nur noch ${shortfall.remaining} Urlaubstage verfügbar`
-        );
-        isValid = false;
-      }
+      isValid = false;
     }
 
     // Validate overtime compensation
@@ -283,16 +282,23 @@ export function AbsenceRequestForm({ isOpen, onClose }: AbsenceRequestFormProps)
 
   const getBalanceInfo = () => {
     if (type === 'vacation') {
-      // Je Jahr das Konto, von dem der Urlaub abgezogen wird — mit Jahreszahl, damit ein
-      // Antrag im Folgejahr nicht neben dem Rest des laufenden Jahres steht.
+      // Je Jahr das Konto, von dem der Urlaub abgezogen wird: verfügbar, benötigt und was danach
+      // bleibt — oder wie viele Tage fehlen (v1.9.8, Muster „Saldo nach Antrag“).
+      const days = (count: number) => `${count} ${count === 1 ? 'Tag' : 'Tage'}`;
+
       return (
-        <div className="p-3 bg-purple-50 dark:bg-purple-900/20 rounded-lg space-y-2">
+        <div className="p-3 bg-purple-50 dark:bg-purple-900/20 rounded-lg space-y-3">
           {balanceYears.map(({ year, queryable }) => {
+            const need = demandByYear.get(year);
+
             if (!queryable) {
               return (
-                <p key={year} className="text-sm text-purple-900 dark:text-purple-200">
-                  <strong>Verfügbar {year}:</strong> wird beim Absenden geprüft
-                </p>
+                <div key={year} className="text-sm text-purple-900 dark:text-purple-200">
+                  <p className="font-semibold">Urlaubskonto {year}</p>
+                  <p>
+                    {need !== undefined && `Benötigt: ${days(need)} · `}wird beim Absenden geprüft
+                  </p>
+                </div>
               );
             }
 
@@ -300,27 +306,48 @@ export function AbsenceRequestForm({ isOpen, onClose }: AbsenceRequestFormProps)
             const balance = query?.data;
             const pending = balance?.pending || 0;
             const taken = balance?.taken || 0;
+            const rest = balance && need !== undefined ? balance.remaining - need : undefined;
 
             return (
-              <div key={year}>
-                <p className="text-sm text-purple-900 dark:text-purple-200">
-                  <strong>Verfügbar {year}:</strong>{' '}
-                  {query?.isError
-                    ? 'konnte nicht geladen werden'
-                    : !balance
-                    ? '...'
-                    : `${balance.remaining} Urlaubstage`}
-                </p>
-                {balance && (pending > 0 || taken > 0) && (
-                  <p className="text-xs text-purple-700 dark:text-purple-300 mt-1">
-                    {pending > 0 && `${pending} beantragt`}
-                    {pending > 0 && taken > 0 && ', '}
-                    {taken > 0 && `${taken} genehmigt`}
-                  </p>
+              <div key={year} className="text-sm text-purple-900 dark:text-purple-200">
+                <p className="font-semibold">Urlaubskonto {year}</p>
+                {query?.isError ? (
+                  <p>Konnte nicht geladen werden</p>
+                ) : !balance ? (
+                  <p>…</p>
+                ) : (
+                  <>
+                    <p>
+                      Verfügbar: {days(balance.remaining)}
+                      {need !== undefined && ` · Benötigt: ${days(need)}`}
+                    </p>
+                    {rest !== undefined &&
+                      (rest < 0 ? (
+                        <p className="font-semibold text-red-700 dark:text-red-400">
+                          Es fehlen {days(-rest)}.
+                        </p>
+                      ) : (
+                        <p>Danach übrig: {days(rest)}</p>
+                      ))}
+                    {(pending > 0 || taken > 0) && (
+                      <p className="text-xs text-purple-700 dark:text-purple-300 mt-0.5">
+                        {taken > 0 && `${taken} bereits genehmigt`}
+                        {pending > 0 && taken > 0 && ' · '}
+                        {pending > 0 && `${pending} beantragt`}
+                      </p>
+                    )}
+                  </>
                 )}
               </div>
             );
           })}
+          {vacationShortfall && (
+            <p className="text-sm text-red-700 dark:text-red-400 border-t border-purple-200 dark:border-purple-800 pt-2">
+              So kann der Urlaub nicht beantragt werden. Bitte den Zeitraum kürzen oder die
+              fehlenden Tage anders abdecken, z. B. mit Überstundenausgleich oder unbezahltem
+              Urlaub.
+            </p>
+          )}
         </div>
       );
     }
@@ -418,19 +445,10 @@ export function AbsenceRequestForm({ isOpen, onClose }: AbsenceRequestFormProps)
                 yearDemands !== null &&
                 yearDemands.filter((demand) => demand.days > 0).length > 1 && (
                   <p className="text-xs text-blue-700 dark:text-blue-300 mt-1">
-                    Urlaub über den Jahreswechsel — davon{' '}
-                    {yearDemands
-                      .filter((demand) => demand.days > 0)
-                      .map((demand) => `${demand.year}: ${demand.days} ${demand.days === 1 ? 'Tag' : 'Tage'}`)
-                      .join(' · ')}
-                    . Je Jahr wird ein eigener Antrag gestellt und vom Urlaub dieses Jahres abgezogen.
+                    Urlaub über den Jahreswechsel: Jedes Jahr wird von seinem eigenen
+                    Urlaubskonto abgezogen.
                   </p>
                 )}
-              {selectedUser?.workSchedule && (
-                <p className="text-xs text-blue-700 dark:text-blue-300 mt-1">
-                  ⚠️ Tage mit 0h zählen nicht als Arbeitstage (Best Practice: Personio, DATEV, SAP)
-                </p>
-              )}
             </>
           )}
         </div>
@@ -502,7 +520,7 @@ export function AbsenceRequestForm({ isOpen, onClose }: AbsenceRequestFormProps)
           <Button
             type="submit"
             variant="primary"
-            disabled={createRequest.isPending}
+            disabled={createRequest.isPending || vacationShortfall !== null}
           >
             {createRequest.isPending ? (
               <>
