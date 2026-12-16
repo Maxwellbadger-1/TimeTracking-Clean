@@ -9,6 +9,16 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### 🛠️ Changed — CI wieder grün (16.12.2026 `fd42bb5`, nur Workflow)
+
+„Check for hardcoded localhost URLs“ (`.github/workflows/test.yml`) schlug seit
+`tauriHttpClient.test.ts` (27.08.2026) bei jedem Push fehl: Die Testdatei ruft
+`universalFetch` mit einer festen Beispieladresse auf. Testdateien (`*.test.ts(x)`) sind
+jetzt ausgenommen; ein echter Treffer im App-Code wird weiter erkannt (lokale Gegenprobe).
+Die Workflow-Datei löst den Lauf jetzt auch selbst aus. **Geprüft:** CI-Lauf `49903301278`
+grün, beide Jobs (Server und Desktop), erstmals seit August einschließlich der Schritte nach
+der Prüfung.
+
 ### 🐛 Fixed — Resttage nicht mehr doppelt verfügbar; Urlaubskonto als Tabelle (16.12.2026, Server + App mit v1.9.9)
 
 **Anlass:** Im Dezember 2026 zeigte der Antragsdialog „Verfügbar 2026: 3“ und zugleich
