@@ -9,7 +9,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
-### 🐛 Fixed — Antragsdialog zeigt das Urlaubskonto des Urlaubsjahres (16.12.2026, App mit v1.9.7, nur Desktop)
+### 🐛 Fixed — Antragsdialog zeigt das Urlaubskonto des Urlaubsjahres (16.12.2026 `fe87abc`, App mit v1.9.7, nur Desktop)
 
 **Anlass:** Ein Antrag für 15.–24.02.2027, gestellt im Dezember 2026, stand neben
 „Verfügbar: 3 Urlaubstage / 16 genehmigt“, also dem Rest **2026**. Es sah aus, als fehle ein
@@ -518,6 +518,17 @@ Nächte (inklusive des 03:15-Laufs im Serverprozess) ist Gegenstand von Plan 09.
   Server, der noch initialisierte — `curl` scheiterte mit Exitcode 7. Eigene Nachprüfung
   (19:29:55 UTC) und unabhängige Prüfung durch den Orchestrator (19:31:48 UTC) bestätigen HTTP
   200. Siehe `deferred-items.md`, Plan 09.1-07, Befund 4.
+
+---
+
+## [1.9.7] - 2026-12-16
+
+Nur Desktop, kein Server-Deployment, keine Datenänderung (Details oben unter [Unreleased]).
+
+### 🐛 Fixed
+- **Antragsdialog zeigt das Konto des Urlaubsjahres:** „Verfügbar 2027: X Urlaubstage“ bei
+  einem Urlaub im Folgejahr statt des Rests des laufenden Jahres; bei Urlaub über Silvester
+  beide Konten. Die Vorprüfung misst jedes Jahr am eigenen Konto.
 
 ---
 
