@@ -93,6 +93,20 @@ export function availableForNewVacation(
   return remaining - Math.max(0, Number(balance.carryover) || 0);
 }
 
+/**
+ * Was ein NEUER Antrag in `year` noch nutzen kann: `availableForNewVacation` abzüglich der Tage
+ * in offenen Anträgen dieses Jahres (`pending`, liefert der Server seit 16.12.2026). Gleiche
+ * Rechnung wie `hasEnoughVacationDays` auf dem Server. Bis dahin zählten offene Anträge nicht:
+ * Bei 15 von 18 Tagen offen beantragt ging ein weiterer Antrag über 18 Tage durch.
+ */
+export function availableForRequest(
+  balance: { remaining: number; carryover: number; pending?: number },
+  year: number,
+  currentYear: number
+): number {
+  return availableForNewVacation(balance, year, currentYear) - (Number(balance.pending) || 0);
+}
+
 export interface BalanceYear {
   year: number;
   /**

@@ -9,6 +9,38 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### 🐛 Fixed — Offene Anträge zählen mit, Genehmigung prüft das Konto (16.12.2026, Server + App mit v1.9.10)
+
+**Anlass:** Offene Anträge buchen nichts aufs Konto. Jeder neue Antrag wurde nur gegen
+`remaining` geprüft, die Genehmigung prüfte den Urlaub gar nicht. Bei 15 von 18 Tagen offen
+beantragt (Silvia 2027, Sicherung `production.stopped_20261216_202003.db`) ging ein weiterer
+Antrag über 18 Tage durch; wer alles genehmigte, landete im Minus. Passiert ist das noch
+nicht: 2027 ist nichts genehmigt, alle offenen Anträge liegen unter dem Anspruch.
+
+**Jetzt:**
+- **Beantragen:** verfügbar = Rest (künftiges Jahr ohne Übertrag) **minus offene Anträge
+  desselben Jahres** (`getPendingVacationDays`, `hasEnoughVacationDays`).
+- **Genehmigen:** prüft erneut gegen das bereits Genehmigte (gleiche Übertragsregel), andere
+  offene Anträge zählen hier bewusst nicht, sonst ließe sich bei zwei zusammen zu großen
+  Anträgen keiner genehmigen. Der erste geht durch, der nächste scheitert mit
+  „Nicht genug Urlaubstage 2027: 8 benötigt, 0 verfügbar. Bitte den Antrag kürzen oder
+  ablehnen.“ (HTTP 400, die Meldung erscheint beim Admin; vorher allgemeines 500).
+- **API:** `GET /absences/vacation-balance/:year` liefert `pending` wieder mit echtem Wert (die
+  Spalte gibt es seit Langem nicht mehr, das Feld kam leer an). Dadurch zeigt auch das
+  Mitarbeiter-Dashboard „X beantragt“ unter dem Resturlaub wieder an.
+- **Dialog:** „Verfügbar“ ist abzüglich offener Anträge, darunter klein „19 schon beantragt“.
+
+Ältere Apps zeigen die offenen Anträge nicht an, der Server prüft trotzdem.
+
+**Geprüft:** Server `tsc` sauber; `vacationCarryoverFutureYear.test.ts` 11/11 (neu: zweiter
+Antrag zu viel → abgelehnt; beide passen → angenommen; zwei Altanträge zusammen zu viel →
+erster genehmigt, zweiter abgelehnt und bleibt offen; eigener Antrag zählt nicht doppelt);
+volle Suite unverändert 57/61 Dateien, dieselben 5 vorbestehenden Fehlschläge. App `tsc`
+sauber, `vacationYearSplit.test.ts` 25/25. Lokal gegen eine Kopie der Entwicklungsdatenbank:
+Dialog zeigt „0 / 19 schon beantragt“, −2 rot, Knopf gesperrt; über die API neuer Antrag
+abgelehnt, Genehmigung von 9 + 6 + 4 Tagen (= Anspruch 19) durch, der vierte (8 Tage)
+abgelehnt.
+
 ### 🛠️ Changed — CI wieder grün (16.12.2026 `fd42bb5`, nur Workflow)
 
 „Check for hardcoded localhost URLs“ (`.github/workflows/test.yml`) schlug seit

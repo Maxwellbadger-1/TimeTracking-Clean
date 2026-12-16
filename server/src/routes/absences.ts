@@ -16,6 +16,7 @@ import {
   deleteAbsenceRequest,
   getVacationBalance,
   initializeVacationBalance,
+  getPendingVacationDays,
 } from '../services/absenceService.js';
 import {
   notifyAbsenceApproved,
@@ -603,7 +604,9 @@ router.post(
       if (error instanceof Error) {
         if (
           error.message === 'Absence request not found' ||
-          error.message.includes('Only pending')
+          error.message.includes('Only pending') ||
+          // Urlaubskonto reicht nicht (seit 16.12.2026) — Meldung an den Genehmigenden durchreichen
+          error.message.startsWith('Nicht genug Urlaubstage')
         ) {
           res.status(400).json({
             success: false,
@@ -858,9 +861,11 @@ router.get(
         balance = initializeVacationBalance(targetUserId, year);
       }
 
+      // `pending` = Tage in offenen Anträgen dieses Jahres (seit 16.12.2026). Die Spalte gibt es
+      // nicht mehr, das Feld kam bisher leer an; die App zieht es vom Verfügbaren ab.
       res.json({
         success: true,
-        data: balance,
+        data: { ...balance, pending: getPendingVacationDays(targetUserId, year) },
       });
     } catch (error) {
       res.status(500).json({

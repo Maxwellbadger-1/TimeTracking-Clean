@@ -279,7 +279,31 @@ export function availableForNewVacation(
 }
 
 /**
+ * Tage in offenen Urlaubsanträgen eines Jahres (seit 16.12.2026).
+ *
+ * Offene Anträge buchen nichts aufs Konto (`remaining` enthält sie nicht). Bis dahin wurde jeder
+ * neue Antrag nur gegen `remaining` geprüft und die Genehmigung prüfte gar nicht: Bei 15 von 18
+ * Tagen offen beantragt ging ein weiterer Antrag über 18 Tage durch, und wer alles genehmigte,
+ * landete im Minus. Urlaub über den Jahreswechsel liegt seit `createAbsenceRequestSplitByYear`
+ * je Jahr in einem eigenen Antrag, das Startjahr ist also das Kontojahr.
+ *
+ * @param excludeRequestId ein Antrag, der nicht mitzählt
+ */
+export function getPendingVacationDays(userId: number, year: number, excludeRequestId?: number): number {
+  const row = db.prepare(`
+    SELECT COALESCE(SUM(days), 0) AS total
+    FROM absence_requests
+    WHERE userId = ? AND type = 'vacation' AND status = 'pending'
+      AND startDate >= ? AND startDate <= ?
+      AND id != ?
+  `).get(userId, `${year}-01-01`, `${year}-12-31`, excludeRequestId ?? -1) as { total: number };
+  return Number(row.total) || 0;
+}
+
+/**
  * Check if user has enough vacation days
+ *
+ * Seit 16.12.2026 abzüglich offener Anträge desselben Jahres (getPendingVacationDays).
  */
 export function hasEnoughVacationDays(
   userId: number,
@@ -304,9 +328,10 @@ export function hasEnoughVacationDays(
     }
   }
 
-  const available = availableForNewVacation(balance, year, getCurrentYear());
+  const pending = getPendingVacationDays(userId, year);
+  const available = availableForNewVacation(balance, year, getCurrentYear()) - pending;
 
-  logger.debug({ remaining: balance.remaining, carryover: balance.carryover, available, requestedDays, hasEnough: available >= requestedDays }, '📊 Comparison');
+  logger.debug({ remaining: balance.remaining, carryover: balance.carryover, pending, available, requestedDays, hasEnough: available >= requestedDays }, '📊 Comparison');
   logger.debug('🔥🔥🔥 END hasEnoughVacationDays DEBUG 🔥🔥🔥');
 
   return available >= requestedDays;
@@ -1112,6 +1137,26 @@ export async function approveAbsenceRequest(
   // Rechnungen denselben Periodenstand sehen — sonst könnte die Abbuchung eine andere
   // Stundenzahl ergeben als die Prüfung, die sie freigegeben hat.
   const approvalPeriods = createWorkPeriodContext();
+
+  // Urlaubskonto bei der Genehmigung erneut prüfen (seit 16.12.2026). Vorher prüfte nur der
+  // Antrag selbst; mehrere offene Anträge, jeder für sich passend, ließen sich zusammen über
+  // das Konto hinaus genehmigen.
+  //
+  // Gezählt wird hier nur, was schon genehmigt ist (`remaining`), nicht andere OFFENE Anträge:
+  // Sonst ließe sich bei zwei zusammen zu großen Anträgen keiner genehmigen, auch nicht der
+  // erste. So geht der erste durch, der zweite scheitert, bis der Admin kürzt oder ablehnt.
+  // Übertrag ins künftige Jahr wie beim Beantragen erst ab dem 01.01. (availableForNewVacation).
+  if (request.type === 'vacation') {
+    const year = parseInt(request.startDate.substring(0, 4), 10);
+    const balance = getVacationBalance(request.userId, year) ?? initializeVacationBalance(request.userId, year);
+    const available = availableForNewVacation(balance, year, getCurrentYear());
+    if (available < request.days) {
+      throw new Error(
+        `Nicht genug Urlaubstage ${year}: ${request.days} benötigt, ${available} verfügbar. ` +
+        `Bitte den Antrag kürzen oder ablehnen.`
+      );
+    }
+  }
 
   // VALIDATION: Check overtime balance for overtime_comp
   if (request.type === 'overtime_comp') {

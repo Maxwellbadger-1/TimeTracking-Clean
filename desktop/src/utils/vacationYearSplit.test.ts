@@ -7,7 +7,7 @@
  * Ausführung: npx tsx src/utils/vacationYearSplit.test.ts
  */
 import assert from 'node:assert/strict';
-import { splitDateRangeByYear, findVacationShortfall, getBalanceYears, availableForNewVacation } from './vacationYearSplit';
+import { splitDateRangeByYear, findVacationShortfall, getBalanceYears, availableForNewVacation, availableForRequest } from './vacationYearSplit';
 import { countWorkingDaysForUser } from './timeUtils';
 import type { WorkTimePeriod } from '../types';
 
@@ -188,6 +188,20 @@ test('Screenshot-Fall gesamt: 2026 fehlt, 2027 mit 18 geprüft', () => {
     findVacationShortfall([{ year: 2027, days: 20 }], remaining),
     { year: 2027, days: 20, remaining: 18 }
   );
+});
+
+// --- availableForRequest (v1.9.10): offene Anträge zählen mit ---
+
+test('Silvia 2027: 18 Anspruch, 3 Übertrag, 15 offen beantragt, im Dezember → 3', () => {
+  assert.equal(availableForRequest({ remaining: 21, carryover: 3, pending: 15 }, 2027, 2026), 3);
+});
+
+test('ohne pending-Feld (älterer Server) → wie availableForNewVacation', () => {
+  assert.equal(availableForRequest({ remaining: 21, carryover: 3 }, 2027, 2026), 18);
+});
+
+test('laufendes Jahr: Rest minus offen', () => {
+  assert.equal(availableForRequest({ remaining: 10, carryover: 0, pending: 4 }, 2026, 2026), 6);
 });
 
 if (failed > 0) {

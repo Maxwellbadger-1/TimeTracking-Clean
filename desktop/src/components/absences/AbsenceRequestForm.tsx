@@ -21,7 +21,7 @@ import {
   splitDateRangeByYear,
   findVacationShortfall,
   getBalanceYears,
-  availableForNewVacation,
+  availableForRequest,
   type YearDemand,
 } from '../../utils/vacationYearSplit';
 import type { AbsenceType } from '../../types';
@@ -86,7 +86,7 @@ export function AbsenceRequestForm({ isOpen, onClose }: AbsenceRequestFormProps)
   const remainingByYear = new Map<number, number | undefined>(
     queryableYears.map((year) => {
       const balance = balanceByYear.get(year)?.data;
-      return [year, balance ? availableForNewVacation(balance, year, currentYear) : undefined];
+      return [year, balance ? availableForRequest(balance, year, currentYear) : undefined];
     })
   );
   // Fehlbetrag schon vor dem Absenden zeigen und den Knopf sperren (v1.9.8) — bis v1.9.7 kam
@@ -301,7 +301,7 @@ export function AbsenceRequestForm({ isOpen, onClose }: AbsenceRequestFormProps)
         vacationShortfall !== null &&
         shortfallBalance !== undefined &&
         vacationShortfall.year > currentYear &&
-        vacationShortfall.days <= shortfallBalance.remaining;
+        vacationShortfall.days <= shortfallBalance.remaining - (Number(shortfallBalance.pending) || 0);
 
       return (
         <div className="p-3 bg-purple-50 dark:bg-purple-900/20 rounded-lg space-y-2">
@@ -319,8 +319,10 @@ export function AbsenceRequestForm({ isOpen, onClose }: AbsenceRequestFormProps)
                 const need = demandByYear.get(year);
                 const query = balanceByYear.get(year);
                 const balance = query?.data;
-                const available = balance ? availableForNewVacation(balance, year, currentYear) : undefined;
+                const available = balance ? availableForRequest(balance, year, currentYear) : undefined;
                 const rest = available !== undefined && need !== undefined ? available - need : undefined;
+                // Offene Anträge sind schon abgezogen — ohne Hinweis läse man „3“ als falsches Konto.
+                const pendingDays = Number(balance?.pending) || 0;
 
                 return (
                   <tr key={year} className="border-t border-purple-200 dark:border-purple-800">
@@ -332,7 +334,14 @@ export function AbsenceRequestForm({ isOpen, onClose }: AbsenceRequestFormProps)
                       </td>
                     ) : (
                       <>
-                        <td className={cell}>{available !== undefined ? num(available) : '…'}</td>
+                        <td className={cell}>
+                          {available !== undefined ? num(available) : '…'}
+                          {pendingDays > 0 && (
+                            <span className="block text-xs font-normal text-purple-700 dark:text-purple-300">
+                              {num(pendingDays)} schon beantragt
+                            </span>
+                          )}
+                        </td>
                         <td className={cell}>{need !== undefined ? num(need) : '…'}</td>
                         <td
                           className={`${cell} ${
